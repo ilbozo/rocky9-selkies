@@ -13,11 +13,12 @@ FROM rocky9-selkies:stage2
 ARG MAYA_TGZ="Autodesk_Maya_2026*Linux*.tgz"
 ARG MAYA_EXTRAS=""
 
-# Libraries Maya and its installer need on el9, plus what named-user sign-in needs:
+# Libraries Maya and its installer need on el9 (audiofile-devel provides the unversioned
+# libaudiofile.so that Maya dlopens), plus what named-user sign-in needs:
 # a browser (Chromium; Firefox fails on the Autodesk sign-in page), xdg-utils and
 # desktop-file-utils for the adskidmgr:// hand-off, and a Secret Service keyring.
 RUN dnf -y install epel-release && \
-    dnf -y install pcre2-utf32 mesa-libGLU xcb-util-cursor xdg-utils desktop-file-utils \
+    dnf -y install pcre2-utf32 mesa-libGLU xcb-util-cursor audiofile audiofile-devel xdg-utils desktop-file-utils \
       gnome-keyring libsecret chromium && \
     dnf clean all
 

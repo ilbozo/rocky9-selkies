@@ -1,0 +1,46 @@
+# Stage 3: Maya 2026 on top of the GNOME desktop (rocky9-selkies:stage2).
+#
+# The Autodesk installer is NOT part of this repo. Put the .tgz in a folder and
+# mount it read-only at build time, so it never ends up in an image layer:
+#
+#   podman build -v ~/selkies-data:/installers:ro -t rocky9-selkies:maya -f Containerfile .
+#
+# MAYA_TGZ picks the file when the folder holds more than one installer.
+# MAYA_EXTRAS adds optional plug-in RPMs from the installer's Packages folder,
+# by file name prefix, e.g. --build-arg MAYA_EXTRAS="MayaUSD2026 Bifrost2026 LookdevX AdobeSubstance3DforMaya"
+FROM rocky9-selkies:stage2
+
+ARG MAYA_TGZ="Autodesk_Maya_2026*Linux*.tgz"
+ARG MAYA_EXTRAS=""
+
+# Libraries Maya and its installer need on el9, plus what named-user sign-in needs:
+# a browser (Chromium; Firefox fails on the Autodesk sign-in page), xdg-utils and
+# desktop-file-utils for the adskidmgr:// hand-off, and a Secret Service keyring.
+RUN dnf -y install epel-release && \
+    dnf -y install pcre2-utf32 mesa-libGLU xcb-util-cursor xdg-utils desktop-file-utils \
+      gnome-keyring libsecret chromium && \
+    dnf clean all
+
+# gnome-keyring-daemon ships with cap_ipc_lock; a rootless container cannot grant it,
+# so the kernel refuses to start the daemon. Without it the keyring runs fine but
+# cannot lock its memory.
+RUN setcap -r /usr/bin/gnome-keyring-daemon
+
+# Install from the mounted tarball. The network licence server (adskflexnetserverIPV6)
+# is left out on purpose: named-user licensing does not need it.
+RUN set -e; \
+    tgz=$(ls /installers/$MAYA_TGZ 2>/dev/null | head -1); \
+    [ -n "$tgz" ] || { echo "No Maya installer matching $MAYA_TGZ in /installers (did you pass -v <dir>:/installers:ro?)"; exit 1; }; \
+    mkdir -p /tmp/maya && tar -xzf "$tgz" -C /tmp/maya; \
+    cd /tmp/maya/Packages; \
+    extras=""; for p in $MAYA_EXTRAS; do extras="$extras $(ls ./${p}*.rpm)"; done; \
+    dnf -y install ./adlmapps31-*.rpm ./adskflexnetclient-*.rpm ./adsklicensing*.rpm \
+      ./AdskIdentityManager/adskidentitymanager*.rpm ./Maya2026_64-*.rpm $extras; \
+    cd /; rm -rf /tmp/maya; dnf clean all
+
+RUN systemctl enable adsklicensing.service
+
+# adskidmgr:// handler for the browser sign-in, and Chromium as default browser.
+COPY com.autodesk.AdskIdentityManager.desktop /usr/share/applications/
+COPY mimeapps.list /etc/xdg/mimeapps.list
+RUN update-desktop-database /usr/share/applications

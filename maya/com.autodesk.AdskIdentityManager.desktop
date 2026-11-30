@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Autodesk Identity Manager
+Exec=/opt/Autodesk/AdskIdentityManager/Current/AdskIdentityManager %u
+Icon=com.autodesk.AdskIdentityManager
+Type=Application
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/adskidmgr;

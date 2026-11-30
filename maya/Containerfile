@@ -3,7 +3,10 @@
 # The Autodesk installer is NOT part of this repo. Put the .tgz in a folder and
 # mount it read-only at build time, so it never ends up in an image layer:
 #
-#   podman build -v ~/selkies-data:/installers:ro -t rocky9-selkies:maya -f Containerfile .
+#   podman build --security-opt label=disable -v ~/selkies-data:/installers:ro -t rocky9-selkies:maya -f Containerfile .
+#
+# (label=disable: on SELinux hosts the build otherwise cannot read the mounted folder
+# and reports that no installer was found.)
 #
 # MAYA_TGZ picks the file when the folder holds more than one installer.
 # MAYA_EXTRAS adds optional plug-in RPMs from the installer's Packages folder,

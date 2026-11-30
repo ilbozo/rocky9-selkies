@@ -1,0 +1,12 @@
+[Unit]
+Description=Register Maya 2026 with the Autodesk licensing service
+After=adsklicensing.service
+Requires=adsklicensing.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/adsk-register-maya
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

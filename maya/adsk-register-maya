@@ -1,0 +1,12 @@
+#!/bin/sh
+# Maya's RPM registers the product with the Autodesk licensing service in its post-install
+# script, which fails during an image build because the service is not running. Do it at
+# boot instead, once the service is up. Values taken from the Maya2026_64 RPM scriptlet.
+helper=/opt/Autodesk/AdskLicensing/Current/helper/AdskLicensingInstHelper
+for i in $(seq 1 30); do
+    out=$("$helper" list 2>/dev/null) && break
+    sleep 2
+done
+echo "$out" | grep -q '"657R1"' && exit 0
+exec "$helper" register --prod_key 657R1 --prod_ver 2026.0.0.F \
+    --config_file /var/opt/Autodesk/Adlm/Maya2026/MayaConfig.pit --eula_locale US

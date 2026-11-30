@@ -2,7 +2,7 @@ FROM rocky9-selkies:stage1
 RUN dnf -y install systemd-pam gnome-shell gnome-session-xsession gnome-settings-daemon gnome-terminal \
       nautilus adwaita-icon-theme dejavu-sans-fonts dejavu-sans-mono-fonts liberation-fonts \
       xdg-user-dirs dconf pipewire pipewire-pulseaudio wireplumber xclip \
-      gnome-keyring libsecret nano gedit && dnf clean all
+      gnome-keyring libsecret python3-gobject nano gedit && dnf clean all
 COPY pam-selkies-session /etc/pam.d/selkies-session
 COPY dconf-profile /etc/dconf/profile/user
 COPY dconf-selkies /etc/dconf/db/local.d/00-selkies
@@ -17,7 +17,7 @@ RUN systemctl mask low-memory-monitor.service
 # Keyring: gnome-keyring-daemon ships with cap_ipc_lock, which a rootless container cannot
 # grant, so the kernel refuses to start it. Without the capability it runs fine but cannot
 # lock its memory. There is no password login, so the default keyring has no password and
-# starts locked; selkies-keyring-unlock creates/unlocks it when the desktop starts.
+# starts locked; selkies-keyring-unlock unlocks (or creates) it when the desktop starts.
 RUN setcap -r /usr/bin/gnome-keyring-daemon
 COPY selkies-keyring-unlock /usr/local/bin/selkies-keyring-unlock
 COPY selkies-keyring-unlock.desktop /etc/xdg/autostart/selkies-keyring-unlock.desktop

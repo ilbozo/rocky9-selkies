@@ -1,6 +1,16 @@
 #!/bin/sh
 # The session has no password login, so the default keyring has an empty password and is
 # locked after every container start. Some apps (Autodesk Identity Manager) give up on a
-# locked keyring instead of asking to unlock it. Storing one item creates the default
-# keyring if it does not exist yet and unlocks it if it does.
+# locked keyring instead of asking to unlock it, so unlock it explicitly at login.
+# For an empty-password keyring gnome-keyring does this without a prompt.
+python3 - <<'PY' 2>/dev/null
+import gi
+gi.require_version('Secret', '1')
+from gi.repository import Secret
+s = Secret.Service.get_sync(Secret.ServiceFlags.LOAD_COLLECTIONS)
+c = Secret.Collection.for_alias_sync(s, 'default', Secret.CollectionFlags.NONE, None)
+if c is not None and c.get_locked():
+    s.unlock_sync([c], None)
+PY
+# Storing an item creates the default keyring if it does not exist yet (fresh home).
 printf 'unlock' | secret-tool store --label="Selkies session unlock" selkies-session unlock >/dev/null 2>&1 || true

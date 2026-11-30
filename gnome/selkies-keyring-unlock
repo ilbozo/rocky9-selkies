@@ -1,0 +1,6 @@
+#!/bin/sh
+# The session has no password login, so the default keyring has an empty password and is
+# locked after every container start. Some apps (Autodesk Identity Manager) give up on a
+# locked keyring instead of asking to unlock it. Storing one item creates the default
+# keyring if it does not exist yet and unlocks it if it does.
+printf 'unlock' | secret-tool store --label="Selkies session unlock" selkies-session unlock >/dev/null 2>&1 || true

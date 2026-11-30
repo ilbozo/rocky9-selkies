@@ -1,7 +1,8 @@
 FROM rocky9-selkies:stage1
 RUN dnf -y install systemd-pam gnome-shell gnome-session-xsession gnome-settings-daemon gnome-terminal \
       nautilus adwaita-icon-theme dejavu-sans-fonts dejavu-sans-mono-fonts liberation-fonts \
-      xdg-user-dirs dconf pipewire pipewire-pulseaudio wireplumber xclip && dnf clean all
+      xdg-user-dirs dconf pipewire pipewire-pulseaudio wireplumber xclip \
+      gnome-keyring libsecret nano gedit && dnf clean all
 COPY pam-selkies-session /etc/pam.d/selkies-session
 COPY dconf-profile /etc/dconf/profile/user
 COPY dconf-selkies /etc/dconf/db/local.d/00-selkies
@@ -12,6 +13,15 @@ RUN chmod 755 /usr/local/bin/start-session && dconf update && \
     mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/rocky
 COPY polkit-colord.rules /etc/polkit-1/rules.d/45-selkies-colord.rules
 RUN systemctl mask low-memory-monitor.service
+
+# Keyring: gnome-keyring-daemon ships with cap_ipc_lock, which a rootless container cannot
+# grant, so the kernel refuses to start it. Without the capability it runs fine but cannot
+# lock its memory. There is no password login, so the default keyring has no password and
+# starts locked; selkies-keyring-unlock creates/unlocks it when the desktop starts.
+RUN setcap -r /usr/bin/gnome-keyring-daemon
+COPY selkies-keyring-unlock /usr/local/bin/selkies-keyring-unlock
+COPY selkies-keyring-unlock.desktop /etc/xdg/autostart/selkies-keyring-unlock.desktop
+RUN chmod 755 /usr/local/bin/selkies-keyring-unlock
 
 # Optional: passwordless sudo for the desktop user (build with --build-arg ENABLE_SUDO=1)
 ARG ENABLE_SUDO=0

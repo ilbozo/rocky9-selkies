@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Unlock default keyring
+Exec=/usr/local/bin/selkies-keyring-unlock
+NoDisplay=true
+Terminal=false

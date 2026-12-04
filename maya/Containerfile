@@ -50,3 +50,9 @@ RUN systemctl enable adsklicensing.service adsk-register-maya.service
 COPY --chmod=644 com.autodesk.AdskIdentityManager.desktop /usr/share/applications/
 COPY --chmod=644 mimeapps.list /etc/xdg/mimeapps.list
 RUN update-desktop-database /usr/share/applications
+
+# Chromium hands adskidmgr:// links to xdg-desktop-portal when it is available, and the
+# portal's app chooser finds no handler for it ("No Apps available"), so the sign-in
+# never reaches the Identity Manager. Without the portal, Chromium falls back to
+# xdg-open, which uses the handler above. Nothing else in this desktop needs the portal.
+RUN systemctl --global mask xdg-desktop-portal.service

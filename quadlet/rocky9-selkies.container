@@ -24,6 +24,10 @@ Group=0
 AddDevice=nvidia.com/gpu=0
 SecurityLabelDisable=true
 ShmSize=2g
+# No per-container task limit. Podman's default (2048 processes and threads) is too low
+# for a desktop with Maya, an IDE and Chromium: threads fail with "Resource temporarily
+# unavailable" and applications crash. The host's per-user limits still apply.
+PidsLimit=-1
 StopTimeout=30
 
 # Home: a dedicated host folder, so Rocky's dotfiles stay apart from the host's.

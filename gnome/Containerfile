@@ -13,6 +13,7 @@ RUN dconf update && \
     selkies-apply-user /etc/systemd/system/session.service /etc/systemd/system/selkies.service && \
     . /etc/selkies/user.env && mkdir -p /var/lib/systemd/linger && touch "/var/lib/systemd/linger/$SELKIES_USER"
 COPY --chmod=644 polkit-colord.rules /etc/polkit-1/rules.d/45-selkies-colord.rules
+COPY --chmod=644 polkit-power.rules /etc/polkit-1/rules.d/45-selkies-power.rules
 # Services that fail in a rootless container and have no use here (rtkit-daemon needs
 # realtime scheduling rights, tuned-ppd needs tuned and power control).
 RUN systemctl mask low-memory-monitor.service rtkit-daemon.service tuned-ppd.service
@@ -33,4 +34,13 @@ RUN if [ "$ENABLE_SUDO" = "1" ]; then \
       usermod -aG wheel "$SELKIES_USER" && \
       echo "$SELKIES_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/selkies-user && \
       chmod 440 /etc/sudoers.d/selkies-user; \
+    fi
+
+# Optional: extra packages, installed with dnf (EPEL and CRB are enabled), e.g.
+#   --build-arg EXTRA_PACKAGES="htop git-lfs ffmpeg-free"
+# Software installed with "sudo dnf" in a running container is gone at the next restart;
+# this is where it goes to stay. Last in the file, so changing it rebuilds only this layer.
+ARG EXTRA_PACKAGES=""
+RUN if [ -n "$EXTRA_PACKAGES" ]; then \
+      dnf -y install $EXTRA_PACKAGES && dnf clean all; \
     fi

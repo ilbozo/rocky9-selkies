@@ -1,0 +1,16 @@
+// Restart and Power Off from the GNOME menu. polkit only allows them without a password
+// for a session on a local seat, which a container session does not have, so it would
+// ask for an admin password the desktop user does not have. Suspend and hibernate stay
+// off. Inside the container, both end the container; the Quadlet's Restart=always starts
+// it again, so Power Off acts like Restart. Stop it from the host with systemctl --user.
+polkit.addRule(function(action, subject) {
+    var allowed = [
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions"
+    ];
+    if (allowed.indexOf(action.id) >= 0 && subject.isInGroup("selkies")) {
+        return polkit.Result.YES;
+    }
+});

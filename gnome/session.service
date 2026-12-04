@@ -10,7 +10,9 @@ EnvironmentFile=/etc/selkies/gpu.env
 Environment=XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=gnome XDG_CURRENT_DESKTOP=GNOME
 ExecStartPre=/usr/local/bin/wait-x
 ExecStart=/usr/local/bin/start-session
-Restart=on-failure
-RestartSec=5
+# always: Log Out ends gnome-session cleanly; start a new session instead of leaving
+# an empty screen, like a login screen that logs straight back in.
+Restart=always
+RestartSec=3
 [Install]
 WantedBy=multi-user.target

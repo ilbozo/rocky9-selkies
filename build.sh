@@ -6,6 +6,7 @@
 #
 # Settings, as environment variables:
 #   ENABLE_SUDO=1             passwordless sudo for the desktop user in stage 2 (default 0)
+#   EXTRA_PACKAGES="<pkgs>"   extra dnf packages for stage 2, e.g. "htop git-lfs"
 #   INSTALLERS=<dir>          folder with the Maya installer .tgz (default ~/selkies-data)
 #   MAYA_TGZ=<pattern>        installer file name, when the folder holds more than one
 #   INSTALL_USD=1 INSTALL_BIFROST=1 INSTALL_LOOKDEVX=1 INSTALL_SUBSTANCE=1
@@ -38,6 +39,7 @@ for stage in $stages; do
         2)
             podman build \
                 --build-arg ENABLE_SUDO="$ENABLE_SUDO" \
+                --build-arg EXTRA_PACKAGES="${EXTRA_PACKAGES:-}" \
                 -t rocky9-selkies:stage2 -f gnome/Containerfile gnome/
             ;;
         3)

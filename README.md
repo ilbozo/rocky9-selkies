@@ -252,6 +252,7 @@ Settings are environment variables:
 | Variable | Effect |
 |---|---|
 | `ENABLE_SUDO=1` | passwordless sudo for the desktop user (stage 2, off by default) |
+| `EXTRA_PACKAGES="<pkgs>"` | extra packages installed with dnf in stage 2 (EPEL and CRB enabled), e.g. `"htop git-lfs"` |
 | `INSTALLERS=<dir>` | folder with the Maya installer `.tgz` (default `~/selkies-data`) |
 | `MAYA_TGZ=<pattern>` | installer file name, when the folder holds more than one |
 | `INSTALL_USD=1`, `INSTALL_BIFROST=1`, `INSTALL_LOOKDEVX=1`, `INSTALL_SUBSTANCE=1`, `INSTALL_FLOW=1`, `INSTALL_FLOW_RETOPOLOGY=1`, `INSTALL_ARNOLD=1` | optional Maya plug-ins (stage 3, each off by default) |
@@ -262,9 +263,13 @@ Example: `ENABLE_SUDO=1 INSTALL_USD=1 INSTALL_BIFROST=1 INSTALL_ARNOLD=1 ./build
 
 `ENABLE_SUDO=1` lets you run `sudo dnf install ...` from the desktop terminal.
 Packages installed that way live in the container's writable layer, and the
-Quadlet runs the container with `--rm`, so they are gone at the next restart; put
-anything permanent in a Containerfile. It gives the desktop user full admin
-rights inside the container, which is why it is off by default.
+Quadlet runs the container with `--rm`, so they are gone at the next restart.
+That is on purpose: a restart always gives the system the image describes. Try a
+package with `sudo dnf`, then add it to `EXTRA_PACKAGES` and rebuild to keep it:
+`EXTRA_PACKAGES="htop git-lfs" ./build.sh 2 3` (stage 3 is built on stage 2, so
+rebuild it too). Tools that need no root can also live in your home folder, such
+as tarballs in `~/Apps` or `pip install --user`. `ENABLE_SUDO` gives the desktop
+user full admin rights inside the container, which is why it is off by default.
 
 The same builds by hand, if you prefer:
 
@@ -334,9 +339,11 @@ From then on it starts with your login. Stop it with
 the copy in `~/.config/containers/systemd/` (shared folders, the Xorg mode line,
 ports) and run `daemon-reload` after any change.
 
-The unit has `Restart=always`: Power Off, Restart or Log Out inside the desktop
-makes the container exit, and it comes back like a rebooted machine. Without
-lingering (`loginctl enable-linger`), logging out of the host also stops it.
+The unit has `Restart=always`: Restart or Power Off inside the desktop ends the
+container, and it comes back like a rebooted machine; to really stop it, use
+`systemctl --user stop rocky9-selkies` on the host. Log Out starts a fresh GNOME
+session after a few seconds. Without lingering (`loginctl enable-linger`),
+logging out of the host also stops the container.
 
 ### By hand
 
@@ -347,7 +354,7 @@ podman run -d --name rocky9 \
   --userns=keep-id:uid=$(id -u),gid=$(id -g) --user 0:0 \
   --device nvidia.com/gpu=0 \
   --security-opt label=disable \
-  --shm-size=2g \
+  --shm-size=2g --pids-limit=-1 \
   -v ~/rocky9-home:/home/$(id -un) \
   -v ~/.config/rocky9-selkies/selkies.env:/etc/selkies/selkies.env:ro \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:4434:4434 \
@@ -493,10 +500,22 @@ VirtualGL launcher (`INSTALL_VIRTUALGL=1`).
 `systemctl --user mask --runtime --now xdg-desktop-portal` in the desktop and
 click Retry on the page.
 
-**GNOME asks for a password to "create a color managed device".**
-The polkit rule in `gnome/polkit-colord.rules` allows this for members of the
-`selkies` group. Check that it is in the image and readable
-(`/etc/polkit-1/rules.d/45-selkies-colord.rules`, mode 644).
+**GNOME asks for a password to "create a color managed device", or to restart or power off.**
+The polkit rules in `gnome/polkit-colord.rules` and `gnome/polkit-power.rules`
+allow these for members of the `selkies` group. Check that they are in the image
+and readable (`/etc/polkit-1/rules.d/45-selkies-*.rules`, mode 644), and that
+`journalctl -u polkit` shows no errors for them.
+
+**Log Out leaves a black screen.**
+`session.service` must have `Restart=always` (an older image has `on-failure`,
+which treats a clean logout as finished).
+
+**Applications crash with `pthread_create: Resource temporarily unavailable`.**
+The container has reached its task limit (processes and threads together).
+Podman's default of 2048 is too low for a desktop running Maya, an IDE and
+Chromium. The Quadlet sets `PidsLimit=-1`; check with
+`podman inspect rocky9 --format '{{.HostConfig.PidsLimit}}'` and
+`podman exec rocky9 cat /sys/fs/cgroup/pids.current /sys/fs/cgroup/pids.max`.
 
 **The container gets the wrong card, or none, after a reboot.**
 Card numbers can change between boots. Check that `nvidia-cdi-refresh` is

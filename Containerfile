@@ -37,14 +37,13 @@ RUN set -e; mkdir -p /etc/selkies; \
     groupadd -r selkies; \
     useradd -u "$USER_UID" -g "$USER_GID" -G selkies -m "$USER_NAME"; \
     printf 'SELKIES_USER=%s\nSELKIES_UID=%s\nSELKIES_GID=%s\n' "$USER_NAME" "$USER_UID" "$USER_GID" > /etc/selkies/user.env
-COPY selkies-apply-user /usr/local/sbin/selkies-apply-user
-COPY gpu.env /etc/selkies/gpu.env
-COPY tmpfiles.conf /etc/tmpfiles.d/selkies.conf
-COPY start-xvfb wait-x start-session selkies-home-init /usr/local/bin/
-COPY xvfb.service selkies.service session.service home-init.service /etc/systemd/system/
-RUN chmod 755 /usr/local/sbin/selkies-apply-user /usr/local/bin/start-xvfb /usr/local/bin/wait-x \
-      /usr/local/bin/start-session /usr/local/bin/selkies-home-init && \
-    selkies-apply-user /etc/tmpfiles.d/selkies.conf /etc/systemd/system/xvfb.service \
+# Modes are set on COPY, so the image does not depend on the build folder's file modes.
+COPY --chmod=755 selkies-apply-user /usr/local/sbin/selkies-apply-user
+COPY --chmod=644 gpu.env /etc/selkies/gpu.env
+COPY --chmod=644 tmpfiles.conf /etc/tmpfiles.d/selkies.conf
+COPY --chmod=755 start-xvfb wait-x start-session selkies-home-init /usr/local/bin/
+COPY --chmod=644 xvfb.service selkies.service session.service home-init.service /etc/systemd/system/
+RUN selkies-apply-user /etc/tmpfiles.d/selkies.conf /etc/systemd/system/xvfb.service \
       /etc/systemd/system/selkies.service /etc/systemd/system/session.service \
       /etc/systemd/system/home-init.service && \
     systemctl enable xvfb.service selkies.service session.service home-init.service && \

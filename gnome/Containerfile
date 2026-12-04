@@ -3,16 +3,16 @@ RUN dnf -y install systemd-pam gnome-shell gnome-session-xsession gnome-settings
       nautilus adwaita-icon-theme dejavu-sans-fonts dejavu-sans-mono-fonts liberation-fonts \
       xdg-user-dirs dconf pipewire pipewire-pulseaudio wireplumber xclip \
       gnome-keyring libsecret python3-gobject nano gedit && dnf clean all
-COPY pam-selkies-session /etc/pam.d/selkies-session
-COPY dconf-profile /etc/dconf/profile/user
-COPY dconf-selkies /etc/dconf/db/local.d/00-selkies
-COPY gpu.env /etc/selkies/gpu.env
-COPY start-session /usr/local/bin/start-session
-COPY session.service selkies.service /etc/systemd/system/
-RUN chmod 755 /usr/local/bin/start-session && dconf update && \
+COPY --chmod=644 pam-selkies-session /etc/pam.d/selkies-session
+COPY --chmod=644 dconf-profile /etc/dconf/profile/user
+COPY --chmod=644 dconf-selkies /etc/dconf/db/local.d/00-selkies
+COPY --chmod=644 gpu.env /etc/selkies/gpu.env
+COPY --chmod=755 start-session /usr/local/bin/start-session
+COPY --chmod=644 session.service selkies.service /etc/systemd/system/
+RUN dconf update && \
     selkies-apply-user /etc/systemd/system/session.service /etc/systemd/system/selkies.service && \
     . /etc/selkies/user.env && mkdir -p /var/lib/systemd/linger && touch "/var/lib/systemd/linger/$SELKIES_USER"
-COPY polkit-colord.rules /etc/polkit-1/rules.d/45-selkies-colord.rules
+COPY --chmod=644 polkit-colord.rules /etc/polkit-1/rules.d/45-selkies-colord.rules
 RUN systemctl mask low-memory-monitor.service
 
 # Keyring: gnome-keyring-daemon ships with cap_ipc_lock, which a rootless container cannot
@@ -20,9 +20,8 @@ RUN systemctl mask low-memory-monitor.service
 # lock its memory. There is no password login, so the default keyring has no password and
 # starts locked; selkies-keyring-unlock unlocks (or creates) it when the desktop starts.
 RUN setcap -r /usr/bin/gnome-keyring-daemon
-COPY selkies-keyring-unlock /usr/local/bin/selkies-keyring-unlock
-COPY selkies-keyring-unlock.desktop /etc/xdg/autostart/selkies-keyring-unlock.desktop
-RUN chmod 755 /usr/local/bin/selkies-keyring-unlock
+COPY --chmod=755 selkies-keyring-unlock /usr/local/bin/selkies-keyring-unlock
+COPY --chmod=644 selkies-keyring-unlock.desktop /etc/xdg/autostart/selkies-keyring-unlock.desktop
 
 # Optional: passwordless sudo for the desktop user (build with --build-arg ENABLE_SUDO=1)
 ARG ENABLE_SUDO=0

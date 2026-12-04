@@ -42,12 +42,11 @@ RUN set -e; \
     cd /; rm -rf /tmp/maya; dnf clean all
 
 # Product registration has to happen with the licensing service running, so at boot.
-COPY adsk-register-maya /usr/local/bin/adsk-register-maya
-COPY adsk-register-maya.service /etc/systemd/system/
-RUN chmod 755 /usr/local/bin/adsk-register-maya && \
-    systemctl enable adsklicensing.service adsk-register-maya.service
+COPY --chmod=755 adsk-register-maya /usr/local/bin/adsk-register-maya
+COPY --chmod=644 adsk-register-maya.service /etc/systemd/system/
+RUN systemctl enable adsklicensing.service adsk-register-maya.service
 
 # adskidmgr:// handler for the browser sign-in, and Chromium as default browser.
-COPY com.autodesk.AdskIdentityManager.desktop /usr/share/applications/
-COPY mimeapps.list /etc/xdg/mimeapps.list
+COPY --chmod=644 com.autodesk.AdskIdentityManager.desktop /usr/share/applications/
+COPY --chmod=644 mimeapps.list /etc/xdg/mimeapps.list
 RUN update-desktop-database /usr/share/applications

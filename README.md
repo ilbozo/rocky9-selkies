@@ -217,7 +217,7 @@ podman build --build-arg ENABLE_SUDO=1 -t rocky9-selkies:stage2 -f gnome/Contain
 
 ## Sending code from PyCharm to Maya
 
-The Quadlet publishes Maya's commandPort on `127.0.0.1:7001`, reachable from
+The Quadlet publishes Maya's commandPort on `127.0.0.1:4434`, reachable from
 this PC only.
 
 1. Copy `maya/examples/userSetup.py` to `~/rocky9-home/maya/2026/scripts/`

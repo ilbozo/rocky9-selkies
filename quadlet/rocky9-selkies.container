@@ -42,7 +42,7 @@ Volume=%h/.config/rocky9-selkies/selkies.env:/etc/selkies/selkies.env:ro
 
 # Web client and Maya commandPort, reachable from this PC only.
 PublishPort=127.0.0.1:8080:8080
-PublishPort=127.0.0.1:7001:7001
+PublishPort=127.0.0.1:4434:4434
 
 [Service]
 ExecStartPre=/usr/bin/mkdir -p %h/rocky9-home

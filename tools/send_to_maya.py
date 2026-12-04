@@ -11,7 +11,7 @@ Meant for PyCharm External Tools (Settings > Tools > External Tools):
 
 The code is compiled with the file's own path and line numbers, so tracebacks in Maya
 point at the right file and line. Output from print() appears in Maya's Script Editor.
-Host and port: MAYA_COMMANDPORT_HOST (127.0.0.1) and MAYA_COMMANDPORT (7001).
+Host and port: MAYA_COMMANDPORT_HOST (127.0.0.1) and MAYA_COMMANDPORT (4434).
 """
 import base64
 import os
@@ -20,7 +20,7 @@ import sys
 import textwrap
 
 HOST = os.environ.get("MAYA_COMMANDPORT_HOST", "127.0.0.1")
-PORT = int(os.environ.get("MAYA_COMMANDPORT", "7001"))
+PORT = int(os.environ.get("MAYA_COMMANDPORT", "4434"))
 
 
 def build_payload(path, start=None, end=None):

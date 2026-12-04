@@ -9,12 +9,27 @@
 # and reports that no installer was found.)
 #
 # MAYA_TGZ picks the file when the folder holds more than one installer.
-# MAYA_EXTRAS adds optional plug-in RPMs from the installer's Packages folder,
-# by file name prefix, e.g. --build-arg MAYA_EXTRAS="MayaUSD2026 Bifrost2026 LookdevX AdobeSubstance3DforMaya"
+# Optional plug-ins, each off by default (--build-arg INSTALL_<NAME>=1):
+#   INSTALL_USD               MayaUSD
+#   INSTALL_BIFROST           Bifrost
+#   INSTALL_LOOKDEVX          LookdevX (needs MayaUSD)
+#   INSTALL_SUBSTANCE         Adobe Substance 3D for Maya
+#   INSTALL_FLOW              Flow (Flow service + Maya Flow)
+#   INSTALL_FLOW_RETOPOLOGY   Flow Retopology
+#   INSTALL_ARNOLD            Arnold (MtoA), with the installer's own unix_installer.sh
+# MAYA_EXTRAS adds any other RPM from the installer's Packages folder by file name prefix
+# (relative to Packages/), e.g. --build-arg MAYA_EXTRAS="CER/autodesk.cer.service".
 FROM rocky9-selkies:stage2
 
 ARG MAYA_TGZ="Autodesk_Maya_2026*Linux*.tgz"
 ARG MAYA_EXTRAS=""
+ARG INSTALL_USD=0
+ARG INSTALL_BIFROST=0
+ARG INSTALL_LOOKDEVX=0
+ARG INSTALL_SUBSTANCE=0
+ARG INSTALL_FLOW=0
+ARG INSTALL_FLOW_RETOPOLOGY=0
+ARG INSTALL_ARNOLD=0
 
 # Packages from Autodesk's Maya 2026 list for Rocky 8/9 (openssl3-libs left out: RHEL8 only),
 # including the ISO8859-1 bitmap fonts the viewport HUD asks for, plus pcre2-utf32 for the
@@ -37,8 +52,21 @@ RUN set -e; \
     mkdir -p /tmp/maya && tar -xzf "$tgz" -C /tmp/maya; \
     cd /tmp/maya/Packages; \
     extras=""; for p in $MAYA_EXTRAS; do extras="$extras $(ls ./${p}*.rpm)"; done; \
+    if [ "$INSTALL_USD" = 1 ]; then extras="$extras $(ls ./MayaUSD2026-*.rpm)"; fi; \
+    if [ "$INSTALL_BIFROST" = 1 ]; then extras="$extras $(ls ./Bifrost2026-*.rpm)"; fi; \
+    if [ "$INSTALL_LOOKDEVX" = 1 ]; then extras="$extras $(ls ./LookdevX-*.rpm)"; fi; \
+    if [ "$INSTALL_SUBSTANCE" = 1 ]; then extras="$extras $(ls ./AdobeSubstance3DforMaya-*.rpm)"; fi; \
+    if [ "$INSTALL_FLOW" = 1 ]; then extras="$extras $(ls ./FlowService/Flow-*.rpm ./FlowMaya/MayaFlow-*.rpm)"; fi; \
+    if [ "$INSTALL_FLOW_RETOPOLOGY" = 1 ]; then extras="$extras $(ls ./flowretopology/FlowRetopologyMaya2026-*.rpm)"; fi; \
     dnf -y install ./adlmapps31-*.rpm ./adskflexnetclient-*.rpm ./adsklicensing*.rpm \
       ./AdskIdentityManager/adskidentitymanager*.rpm ./Maya2026_64-*.rpm $extras; \
+    if [ "$INSTALL_ARNOLD" = "1" ]; then \
+      bash /tmp/maya/Packages/unix_installer.sh; \
+      test -f /usr/autodesk/arnold/maya2026/plug-ins/mtoa.so && \
+        test -f /usr/autodesk/modules/maya/2026/mtoa.mod || \
+        { echo "Arnold (MtoA) installation failed"; exit 1; }; \
+      rm -rf /root/maya; \
+    fi; \
     cd /; rm -rf /tmp/maya; dnf clean all
 
 # Product registration has to happen with the licensing service running, so at boot.

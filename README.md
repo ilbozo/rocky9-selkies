@@ -8,7 +8,8 @@ virtual machine and without GPU passthrough. Applications inside the container
 render on the host's NVIDIA GPU, and the desktop is encoded with NVENC.
 
 The original motivation was running VFX software that targets RHEL 9 and X11
-on a Fedora workstation.
+on a Fedora workstation. An optional stage installs Maya 2026 from your own
+installer.
 
 ## Status
 
@@ -16,13 +17,14 @@ Working, but young. It was built and tested on one machine:
 
 | Component | Version tested |
 |---|---|
-| Host | Fedora 45, rootless Podman |
+| Host | Fedora 45 KDE (Wayland), rootless Podman |
 | NVIDIA driver (host) | 620.73.04 (RPM Fusion) |
 | NVIDIA Container Toolkit | 1.20.2 (CDI) |
-| GPU | GeForce RTX 3060 Ti |
+| GPUs | GeForce RTX 3060 Ti for the container, RTX 3080 Ti for the host desktop |
 | Container | Rocky Linux 9 |
 | Selkies | 2.2.1 (from PyPI) |
 | X server | NVIDIA Xorg on el9 Xorg 1.20.11, or XLibre Xvfb 25.2.2 (built from source) |
+| Maya | 2026.3 |
 
 Other hosts, drivers and GPUs may need changes. Reports are welcome.
 
@@ -32,23 +34,66 @@ Other hosts, drivers and GPUs may need changes. Reports are welcome.
 - OpenGL from the NVIDIA driver (`glxinfo` reports `NVIDIA Corporation`), no `vglrun` wrapper
 - H.264 encoding on NVENC with zero-copy capture from the X server
 - A desktop that resizes to the browser window
-- A persistent home directory in a host folder
-- Two X servers: NVIDIA's own Xorg when the host allows it (fastest, needed for
-  Maya 2025+), XLibre Xvfb otherwise. The choice is automatic.
+- Your own user inside the container (same name, uid and gid as on the host), a
+  home directory in a host folder, and shared folders at the same paths
+- Two X servers: NVIDIA's own Xorg when the host allows it (fastest, and needed
+  for Maya 2025 and later), XLibre Xvfb otherwise. The choice is automatic.
+- Optionally Maya 2026 with its plug-ins, named-user sign-in, and a commandPort
+  for sending code from PyCharm
+
+## Quick start
+
+On a host that meets the [requirements](#requirements):
+
+```bash
+git clone https://github.com/ilbozo/rocky9-selkies.git && cd rocky9-selkies
+./build.sh 1 2                      # base + GNOME; add 3 for Maya (see "Maya stage")
+
+mkdir -p ~/.config/containers/systemd ~/.config/rocky9-selkies
+cp quadlet/rocky9-selkies.container ~/.config/containers/systemd/
+cp selkies.env.example ~/.config/rocky9-selkies/selkies.env    # set your own password
+# without the Maya stage: change Image= in the copied unit to localhost/rocky9-selkies:stage2
+systemctl --user daemon-reload
+systemctl --user start rocky9-selkies
+```
+
+Open <http://localhost:8080> and log in with the user and password from
+`selkies.env`. This runs on Xvfb; for the faster Xorg mode see
+[Native Xorg mode](#native-xorg-mode-nvidia).
+
+## Requirements
+
+- An NVIDIA GPU with the proprietary driver on the host
+- Podman (rootless)
+- NVIDIA Container Toolkit with CDI. The toolkit's `nvidia-cdi-refresh` units
+  write the specification to `/var/run/cdi/nvidia.yaml` and regenerate it at boot
+  and after driver changes. Check that they are enabled and that the GPU is listed:
+
+```bash
+systemctl is-enabled nvidia-cdi-refresh.path nvidia-cdi-refresh.service
+nvidia-ctk cdi list
+```
+
+  To regenerate it by hand, run `sudo systemctl start nvidia-cdi-refresh.service`.
+  Avoid also generating one into `/etc/cdi/`: both define the same devices, the
+  one in `/var/run/cdi` wins, and a stale copy in `/etc/cdi` only causes confusion.
+
+- Your host user should be the desktop user in the image (same name, uid and gid),
+  so files in shared folders have the same owner on both sides. `build.sh` does
+  this. Without it the user is `rocky` with uid 1000.
+
+Xorg mode has a few more host requirements, listed in its own section.
 
 ## How it works
 
-Three problems had to be solved to get a GPU desktop on Rocky 9 this way.
+Both X server modes share these pieces.
 
-**1. Rocky 9's Xvfb cannot use the GPU.**
-The stock `xorg-x11-server-Xvfb` is from the 1.20 series and has no glamor
-support. The official Selkies desktop images solve this by shipping an Xvfb
-built from [XLibre](https://github.com/X11Libre/xserver), which accepts
-`-glamor -dri /dev/dri/renderDxxx`. This repo builds the same Xvfb on Rocky 9
-in a build stage and installs it under `/opt/xlibre`. It builds against stock
-el9 `-devel` packages.
+**Rootless Podman maps the container user to a sub-uid.**
+That uid cannot open the GPU device nodes. Running with
+`--userns=keep-id:uid=<your uid>,gid=<your gid>` makes that uid in the container
+your real host user, and the image is built with the same user.
 
-**2. The host's NVIDIA helper libraries do not load on el9.**
+**The host's NVIDIA helper libraries do not load on el9.**
 CDI mounts the host's NVIDIA userspace into the container. NVIDIA's own
 binaries run fine on old systems, but the small open-source helpers
 (`libnvidia-egl-gbm`, `libnvidia-egl-wayland`, and friends) are compiled by the
@@ -57,10 +102,17 @@ than Rocky 9 has, so EGL on GBM fails with `Failed to create EGL display`.
 The fix is to unpack EPEL 9's `egl-gbm` under `/opt/nvidia-el9` and point
 NVIDIA's EGL at it with `__EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES`.
 
-**3. Rootless Podman maps the container user to a sub-uid.**
-That uid cannot open the GPU device nodes. Running with
-`--userns=keep-id:uid=1000,gid=1000` makes uid 1000 in the container your real
-host user.
+**`start-display` picks the X server** at every start (see
+[Native Xorg mode](#native-xorg-mode-nvidia)).
+
+### Xvfb mode
+
+Rocky 9's own `xorg-x11-server-Xvfb` is from the 1.20 series and has no glamor
+support, so it cannot use the GPU. The official Selkies desktop images solve this
+by shipping an Xvfb built from [XLibre](https://github.com/X11Libre/xserver),
+which accepts `-glamor -dri /dev/dri/renderDxxx`. This repo builds the same Xvfb
+on Rocky 9 in a build stage and installs it under `/opt/xlibre`. It builds
+against stock el9 `-devel` packages.
 
 Two smaller details:
 
@@ -69,10 +121,82 @@ Two smaller details:
 - Xvfb treats its startup screen size as the maximum, so it is started with
   `-screen 0 7680x4320x24` and Selkies sizes the real screen to the browser.
 
+Xvfb works on any host, but it is a single-threaded virtual X server that every
+frame passes through, and Maya 2025 and later do not render correctly on it
+(see [Known limitations](#known-limitations)).
+
+## Native Xorg mode (NVIDIA)
+
+In Xorg mode the container runs NVIDIA's own X server on its GPU, with one output
+reported as connected so Selkies can size the screen to the browser. Applications
+get native GLX, nothing passes through a virtual X server, and Selkies still
+captures zero-copy into NVENC. In a test scene, Maya went from about 20 fps on
+Xvfb to about 130 fps.
+
+`start-display` chooses at every start. With `XSERVER=auto` (the default) it uses
+Xorg when the pieces below are in place, and falls back to Xvfb when they are
+not or when Xorg exits during startup; `journalctl -u xserver` says which and
+why. Set `XSERVER=xorg` or `XSERVER=xvfb` in `selkies.env` to force one.
+
+### What the host needs
+
+1. **A GPU that no host compositor drives.** An X server can only use a GPU it
+   becomes DRM master of. KDE's KWin opens every GPU, including one with no
+   monitor, so restrict it to the GPU that drives your screens. Card numbers can
+   change between boots and the stable `/dev/dri/by-path` names contain colons,
+   which `KWIN_DRM_DEVICES` uses as a separator, so give the desktop GPU a fixed
+   name first (use its PCI address from `nvidia-smi` or `/dev/dri/by-path`):
+
+   ```bash
+   echo 'SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{ID_PATH}=="pci-0000:0b:00.0", SYMLINK+="dri/kwin-primary"' \
+     | sudo tee /etc/udev/rules.d/61-kwin-primary.rules
+   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm --action=change
+   ls -l /dev/dri/kwin-primary        # must point to the desktop GPU
+   echo 'KWIN_DRM_DEVICES=/dev/dri/kwin-primary' | sudo tee -a /etc/environment
+   ```
+
+   Log out and back in. `sudo fuser -v /dev/dri/card*` should then show
+   `kwin_wayland` only on the desktop GPU. If the desktop does not come back,
+   remove the line from `/etc/environment` from a text console (Ctrl+Alt+F3).
+   The container's GPU needs no monitor or dummy plug.
+
+2. **The NVIDIA X driver, matching the host driver.** On Fedora with RPM Fusion
+   it is a separate package. It pulls in the Xorg server, which stays unused on a
+   Wayland desktop:
+
+   ```bash
+   sudo dnf install --setopt=install_weak_deps=False xorg-x11-drv-nvidia-xorg-libs
+   sudo systemctl start nvidia-cdi-refresh.service
+   grep -c nvidia_drv /var/run/cdi/nvidia.yaml      # 1 or more
+   ```
+
+   The toolkit then injects `nvidia_drv.so` into the container, but not the GLX
+   module, so uncomment the `libglxserver_nvidia.so` `Volume=` line in your copy
+   of the Quadlet. Both come from the host and are updated together with the
+   driver, so a driver update needs no rebuild.
+
+3. **Access to the card node.** The X server runs as your user. On a desktop
+   host, logind gives the logged-in seat user access to the GPU nodes, so this
+   works while you are logged in locally.
+
+### Inside the image
+
+- Xorg wants a virtual terminal and a rootless container has none.
+  `xserver.service` links `/dev/tty7` to `/dev/null` and Xorg is started with
+  `vt7 -sharevts -novtswitch`, so it never touches a real console.
+- The xorg.conf is written at every start to `/run/selkies-rt/xorg.conf`, with
+  the BusID of the card the container was given. The connected output defaults
+  to `DFP-0`; set `XORG_CONNECTED_MONITOR` in `selkies.env` to use another. The
+  Xorg log is `/run/selkies-rt/Xorg.20.log`.
+- The Maya stage switches vsync off for `maya.bin` with an NVIDIA application
+  profile. Otherwise each frame waits for the virtual output's 60 Hz refresh,
+  and a viewport that misses it drops straight to 30 fps.
+
 ## Layout
 
 ```
 .
+├── build.sh             builds the stages in order, for the current user
 ├── Containerfile        stage 1: Rocky 9 + systemd + XLibre Xvfb + Selkies + openbox
 ├── gpu.env              environment shared by the services
 ├── tmpfiles.conf
@@ -83,58 +207,92 @@ Two smaller details:
 ├── start-xvfb           starts Xvfb on the first render node it finds
 ├── wait-x               waits until the X display answers
 ├── start-session        stage 1 session (openbox + xterm)
-├── xserver.service
-├── selkies.service
-├── session.service
-├── home-init.service
-├── selkies.env.example  web login for Selkies
+├── xserver.service, selkies.service, session.service, home-init.service
+├── selkies.env.example  web login and X server settings
 ├── gnome/               stage 2: GNOME session on top of the stage 1 image
 ├── maya/                stage 3: Maya 2026 from your own installer
-│   ├── nvidia-profile-maya  NVIDIA application profile: no vsync for Maya
+│   ├── adsk-register-maya(.service)  registers Maya with the licensing service at boot
+│   ├── com.autodesk.AdskIdentityManager.desktop, mimeapps.list  sign-in hand-off
+│   ├── nvidia-profile-maya           NVIDIA application profile: no vsync for Maya
 │   └── examples/        userSetup.py (commandPort) and pycharm_debug.py
-├── quadlet/             run the desktop as a systemd user service
+├── quadlet/             runs the desktop as a systemd user service
 └── tools/               send_to_maya.py, for PyCharm External Tools
 ```
 
 Each stage is a separate image built `FROM` the previous one, so the base stays
 small and can be tested alone.
 
-## Requirements
-
-- An NVIDIA GPU with the proprietary driver on the host
-- Podman (rootless)
-- NVIDIA Container Toolkit with a CDI specification:
-
-```bash
-sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
-nvidia-ctk cdi list
-```
-
-- The desktop user in the image should be your host user (same name, uid and
-  gid), so files in shared folders have the same owner on both sides. This is a
-  build argument, see below. Without it the user is `rocky` with uid 1000.
-
 ## Build
 
 ```bash
-git clone https://github.com/ilbozo/rocky9-selkies.git rocky9-selkies && cd rocky9-selkies
-
-podman build \
-  --build-arg USER_NAME=$(id -un) --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g) \
-  -t rocky9-selkies:stage1 .
-podman build -t rocky9-selkies:stage2 -f gnome/Containerfile gnome/
+./build.sh            # all three stages
+./build.sh 1 2        # only the stages listed, in that order
 ```
 
-The first build compiles Xvfb and takes a few minutes. The user is chosen once,
-in stage 1; later stages read it from `/etc/selkies/user.env`.
+`build.sh` builds stage 1 for the user running it (`USER_NAME`, `USER_UID` and
+`USER_GID` build args), stage 2 on top, and stage 3 from your Maya installer.
+The first build compiles Xvfb and takes a few minutes. Later stages read the user
+from `/etc/selkies/user.env`, so it is only chosen once.
 
-Optionally, Maya 2026 from your own installer (see the comments at the top of
-`maya/Containerfile`):
+Settings are environment variables:
+
+| Variable | Effect |
+|---|---|
+| `ENABLE_SUDO=1` | passwordless sudo for the desktop user (stage 2, off by default) |
+| `INSTALLERS=<dir>` | folder with the Maya installer `.tgz` (default `~/selkies-data`) |
+| `MAYA_TGZ=<pattern>` | installer file name, when the folder holds more than one |
+| `INSTALL_USD=1`, `INSTALL_BIFROST=1`, `INSTALL_LOOKDEVX=1`, `INSTALL_SUBSTANCE=1`, `INSTALL_FLOW=1`, `INSTALL_FLOW_RETOPOLOGY=1`, `INSTALL_ARNOLD=1` | optional Maya plug-ins (stage 3, each off by default) |
+| `MAYA_EXTRAS="<prefixes>"` | any other RPM from the installer's `Packages` folder |
+
+Example: `ENABLE_SUDO=1 INSTALL_USD=1 INSTALL_BIFROST=1 INSTALL_ARNOLD=1 ./build.sh`
+
+`ENABLE_SUDO=1` lets you run `sudo dnf install ...` from the desktop terminal.
+Packages installed that way live in the container's writable layer, and the
+Quadlet runs the container with `--rm`, so they are gone at the next restart; put
+anything permanent in a Containerfile. It gives the desktop user full admin
+rights inside the container, which is why it is off by default.
+
+The same builds by hand, if you prefer:
 
 ```bash
+podman build --build-arg USER_NAME=$(id -un) --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g) \
+  -t rocky9-selkies:stage1 .
+podman build -t rocky9-selkies:stage2 -f gnome/Containerfile gnome/
 podman build --security-opt label=disable -v ~/selkies-data:/installers:ro \
   -t rocky9-selkies:maya -f maya/Containerfile maya/
 ```
+
+## Maya stage
+
+The Maya stage is optional and contains no Autodesk software: it installs Maya
+2026 from your own installer `.tgz`, mounted read-only at build time so the
+installer never ends up in an image layer. `label=disable` is needed on SELinux
+hosts, or the build cannot read the mounted folder.
+
+What it sets up:
+
+- **Packages:** Autodesk's dependency list for Rocky 8/9, the licensing service,
+  the Identity Manager and Maya itself. The network licence server is left out;
+  named-user licensing does not need it.
+- **Plug-ins:** the `INSTALL_*` switches above. Most are RPMs from the
+  installer's `Packages` folder. Arnold is installed with the installer's own
+  `unix_installer.sh` in silent mode; it always exits with success, so the build
+  checks for the MtoA plug-in and module file afterwards. LookdevX probably needs
+  MayaUSD; without it the build stops with a dependency error.
+- **Licence registration at boot:** Maya's RPM registers the product with the
+  licensing service in a post-install script, which fails during a build because
+  the service is not running. `adsk-register-maya.service` does it at boot.
+- **Named-user sign-in:** Maya opens the Autodesk sign-in page in Chromium
+  (Firefox fails on it), and the page hands the result back through an
+  `adskidmgr://` link to the Identity Manager. The image registers that handler
+  and makes Chromium the default browser. `xdg-desktop-portal` is masked: when it
+  is present, Chromium sends the link to the portal, whose app chooser finds no
+  handler ("No Apps available"); without it, Chromium uses `xdg-open`. The sign-in
+  is stored in your home folder, so it survives restarts.
+- **Keyring:** with no password login, GNOME's default keyring is locked after
+  every start, and the Identity Manager gives up on a locked keyring. A small
+  autostart script unlocks or creates it.
+- **No vsync for `maya.bin`** (in Xorg mode), as described above.
 
 ## Run
 
@@ -150,9 +308,13 @@ systemctl --user start rocky9-selkies
 
 From then on it starts with your login. Stop it with
 `systemctl --user stop rocky9-selkies`. The unit uses the `maya` image; change
-`Image=` to `localhost/rocky9-selkies:stage2` if you did not build stage 3.
-Edit the file in `~/.config/containers/systemd/` and run `daemon-reload` after
-any change.
+`Image=` to `localhost/rocky9-selkies:stage2` if you did not build stage 3. Edit
+the copy in `~/.config/containers/systemd/` (shared folders, the Xorg mode line,
+ports) and run `daemon-reload` after any change.
+
+The unit has `Restart=always`: Power Off, Restart or Log Out inside the desktop
+makes the container exit, and it comes back like a rebooted machine. Without
+lingering (`loginctl enable-linger`), logging out of the host also stops it.
 
 ### By hand
 
@@ -166,22 +328,20 @@ podman run -d --name rocky9 \
   --shm-size=2g \
   -v ~/rocky9-home:/home/$(id -un) \
   -v ~/.config/rocky9-selkies/selkies.env:/etc/selkies/selkies.env:ro \
-  -p 127.0.0.1:8080:8080 \
-  rocky9-selkies:stage2
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:4434:4434 \
+  rocky9-selkies:maya
 ```
 
-Open <http://localhost:8080> and log in with the user and password from
-`selkies.env`.
-
-To run the minimal stage 1 desktop instead, use the `rocky9-selkies:stage1`
-image with the same command.
+For Xorg mode add
+`-v /usr/lib64/xorg/modules/extensions/libglxserver_nvidia.so:/usr/lib64/xorg/modules/extensions/libglxserver_nvidia.so:ro`.
+Use the `stage2` or `stage1` image for a desktop without Maya.
 
 ### Home and shared folders
 
 The home directory is a plain host folder, `~/rocky9-home`, mounted as your home
-in the container. Rocky's dotfiles (GNOME settings, keyring, Maya prefs, Chromium
-profile) stay apart from the host's, and you can still browse and back it up from
-the host. On first start it is filled from `/etc/skel`.
+in the container. Rocky's dotfiles (GNOME settings, keyring, Autodesk sign-in,
+Maya prefs, Chromium profile) stay apart from the host's, and you can still
+browse and back it up from the host. On first start it is filled from `/etc/skel`.
 
 To share other folders, mount them **at the same path** as on the host, for example
 `Volume=%h/Projects:%h/Projects` in the Quadlet file. Scenes with absolute paths
@@ -194,25 +354,24 @@ then work on both sides, and PyCharm needs no path mappings. Do not add `:z` or
 | What | Where |
 |---|---|
 | Web login | `selkies.env` (`SELKIES_BASIC_AUTH_USER`, `SELKIES_BASIC_AUTH_PASSWORD`) |
-| Which GPU | `--device nvidia.com/gpu=0`; list names with `nvidia-ctk cdi list`, or use `all` |
-| Desktop user | stage 1 build args `USER_NAME`, `USER_UID`, `USER_GID` (default `rocky`, 1000, 1000) |
-| Home directory | `~/rocky9-home` mounted as your home; a named volume also works |
-| Port | `-p 127.0.0.1:8080:8080` |
-| Passwordless sudo for the desktop user | build stage 2 with `--build-arg ENABLE_SUDO=1` (off by default) |
+| X server | `selkies.env`: `XSERVER=auto` (default), `xorg` or `xvfb` |
+| Connected output in Xorg mode | `selkies.env`: `XORG_CONNECTED_MONITOR` (default `DFP-0`) |
+| Which GPU | `AddDevice=nvidia.com/gpu=0`; list names with `nvidia-ctk cdi list` |
+| Desktop user | stage 1 build args `USER_NAME`, `USER_UID`, `USER_GID` (`build.sh` sets them) |
+| Home directory | `~/rocky9-home` mounted as your home |
+| Ports | web client `127.0.0.1:8080`, Maya commandPort `127.0.0.1:4434` |
 | Other Selkies settings | add `SELKIES_*` variables to `selkies.env`; see `selkies --help` |
 
-`--security-opt label=disable` is there because SELinux otherwise blocks access
-to the GPU devices from the container.
+`SecurityLabelDisable` (`--security-opt label=disable`) is there because SELinux
+otherwise blocks access to the GPU devices from the container.
 
-`ENABLE_SUDO=1` installs `sudo`, adds the desktop user to `wheel` and allows it without a
-password, so you can run `sudo dnf install ...` from the desktop terminal. Packages
-installed this way live in the container's writable layer and are lost when the
-container is removed; put anything permanent in a Containerfile. It gives the
-desktop user full admin rights inside the container, which is why it is off by
-default:
+**Display scaling.** Selkies sets the X DPI from the browser's scale factor
+(for example 168 DPI at 175%), for X11 applications that read `Xft.dpi`. GNOME
+on X11 only scales its interface in whole steps; for a fractional size, scale the
+text, which is stored in your home folder:
 
 ```bash
-podman build --build-arg ENABLE_SUDO=1 -t rocky9-selkies:stage2 -f gnome/Containerfile gnome/
+gsettings set org.gnome.desktop.interface text-scaling-factor 1.75
 ```
 
 ## Sending code from PyCharm to Maya
@@ -243,87 +402,12 @@ install the matching `pydevd-pycharm` with `mayapy -m pip install --user`, then
 run `import pycharm_debug; pycharm_debug.attach()` in Maya. Because paths are
 the same on both sides, no path mappings are needed.
 
-## Native Xorg mode (NVIDIA)
-
-By default the desktop runs on XLibre Xvfb with glamor. That works everywhere,
-but every frame of every OpenGL application passes through a single-threaded
-virtual X server, and Maya 2025 and later (Qt 6) misbehave with NVIDIA's GLX on
-an X server that is not NVIDIA's: the viewport HUD, ViewCube and gradient are
-missing and playblasts come out empty.
-
-In Xorg mode the container runs NVIDIA's own X server on its GPU, with one output
-reported as connected so Selkies can size the screen to the browser. Applications
-get native GLX, nothing is copied through a virtual X server, and Selkies still
-captures zero-copy into NVENC. In one test scene, Maya went from about 20 to
-about 130 fps.
-
-`start-display` chooses at every start. With `XSERVER=auto` (the default) it uses
-Xorg when the pieces below are in place, and falls back to Xvfb when they are
-not or when Xorg exits during startup; `journalctl -u xserver` says which and
-why. Set `XSERVER=xorg` or `XSERVER=xvfb` in `selkies.env` to force one.
-
-### What the host needs
-
-1. **A GPU that no host compositor drives.** An X server can only use a GPU it
-   becomes DRM master of. KDE's KWin opens every GPU, including one with no
-   monitor, so restrict it to the GPU that drives your screens. Card numbers can
-   change between boots and the stable `/dev/dri/by-path` names contain colons,
-   which `KWIN_DRM_DEVICES` uses as a separator, so give that GPU a fixed name
-   first (use its PCI address from `nvidia-smi` or `/dev/dri/by-path`):
-
-   ```bash
-   echo 'SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{ID_PATH}=="pci-0000:0b:00.0", SYMLINK+="dri/kwin-primary"' \
-     | sudo tee /etc/udev/rules.d/61-kwin-primary.rules
-   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm --action=change
-   ls -l /dev/dri/kwin-primary        # must point to the desktop GPU
-   echo 'KWIN_DRM_DEVICES=/dev/dri/kwin-primary' | sudo tee -a /etc/environment
-   ```
-
-   Log out and back in. `sudo fuser -v /dev/dri/card*` should then show
-   `kwin_wayland` only on the desktop GPU. If the desktop does not come back,
-   remove the line from `/etc/environment` from a text console (Ctrl+Alt+F3).
-   The container's GPU needs no monitor or dummy plug.
-
-2. **The NVIDIA X driver, matching the host driver.** The NVIDIA Container
-   Toolkit injects `nvidia_drv.so` when the host has it, but not the GLX module,
-   so mount that one from the host (the commented `Volume=` line in the Quadlet).
-   On Fedora with RPM Fusion both come from one package; it pulls in the Xorg
-   server, which stays unused on a Wayland desktop:
-
-   ```bash
-   sudo dnf install --setopt=install_weak_deps=False xorg-x11-drv-nvidia-xorg-libs
-   sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
-   ```
-
-   Because the files come from the host, they are updated together with the
-   driver and never need a rebuild.
-
-3. **A CDI specification that follows card renumbering.** The spec records
-   `/dev/dri/cardN` paths, and those can change between boots. The toolkit's
-   `nvidia-cdi-refresh.path` regenerates it; check that it is enabled.
-
-4. **Access to the card node.** The X server runs as your user. On a desktop
-   host, logind gives the logged-in seat user access to all GPU nodes, so this
-   works while you are logged in locally.
-
-### Inside the image
-
-- Xorg wants a virtual terminal and a rootless container has none.
-  `xserver.service` links `/dev/tty7` to `/dev/null` and Xorg is started with
-  `vt7 -sharevts -novtswitch`, so it never touches a real console.
-- The xorg.conf is written at every start to `/run/selkies-rt/xorg.conf`, with
-  the BusID of the card the container was given. The connected output defaults
-  to `DFP-0`; set `XORG_CONNECTED_MONITOR` in `selkies.env` to use another.
-- The Maya stage switches vsync off for `maya.bin` with an NVIDIA application
-  profile. Otherwise each frame waits for the virtual output's 60 Hz refresh,
-  and a viewport that misses it drops straight to 30 fps.
-
 ## Checking that it works
 
 ```bash
 podman exec rocky9 systemctl --no-pager --failed
 podman exec rocky9 systemctl --no-pager status xserver selkies session | grep -E "●|Active:"
-podman exec rocky9 journalctl --no-pager -u xserver -n 20
+podman exec rocky9 journalctl --no-pager -u xserver -b | grep -E 'start-display: |start-xorg: '
 podman exec rocky9 journalctl --no-pager -u selkies -n 40
 ```
 
@@ -331,47 +415,82 @@ Good signs:
 
 - X server journal: `start-display: trying Xorg` and `start-xorg: /dev/dri/card...`
   in Xorg mode (then `/run/selkies-rt/Xorg.20.log` shows `NVIDIA(GPU-0): DFP-0:
-  connected`), or `DRI3 X acceleration enabled on NVIDIA ...` on Xvfb
+  connected`), or `start-display: using Xvfb` and the reason
 - Selkies log: `Encoder: NVENC H264 ...` and `Zero-copy capture (DRI3)`
 - In a terminal inside the desktop:
 
 ```bash
-glxinfo -B | grep -E "vendor string|renderer string"
+glxinfo -B | grep -E "server glx vendor|vendor string|renderer string"
 ```
 
-should print `NVIDIA Corporation` and your GPU.
+should print `NVIDIA Corporation` and your GPU; in Xorg mode the server GLX
+vendor is NVIDIA too.
 
 ## Troubleshooting
+
+**`start-display: using Xvfb` although you set up Xorg mode.**
+The line before it names the missing piece:
+- `no NVIDIA X driver (nvidia_drv.so)`: the CDI specification does not include
+  it. Install the X driver package, run
+  `sudo systemctl start nvidia-cdi-refresh.service`, and check for a stale second
+  specification in `/etc/cdi/`.
+- `no NVIDIA GLX module`: the `libglxserver_nvidia.so` `Volume=` line in your
+  Quadlet copy is still commented out.
+- `no writable GPU card node`: the card node's ACL does not include your user;
+  log in on the host's seat.
+
+**`Xorg exited during startup ... falling back to Xvfb`.**
+Look at `/run/selkies-rt/Xorg.20.log`. `failed to set DRM interface version` and
+`no screens found` mean another process is DRM master of the GPU, usually the
+host's compositor: restrict KWin as described in Xorg mode.
 
 **"Waiting for stream…" in the browser.**
 Look at the Selkies journal. If it cannot create a display mode, check that
 `cvt`, `gtf` and `xrandr` exist in the image (on el9, `cvt` and `gtf` come from
 `xorg-x11-server-Xorg`).
 
-**The desktop stays small in the middle of the window.**
+**The desktop stays small in the middle of the window (Xvfb).**
 Xvfb's maximum screen size is too small. Check the `-screen` option in
 `start-xvfb`.
 
-**`glxinfo` shows `llvmpipe`.**
+**`glxinfo` shows `llvmpipe` (Xvfb).**
 `__GLX_VENDOR_LIBRARY_NAME=nvidia` is not set for that process, or Xvfb did not
-start with `-glamor`. Check the Xvfb journal.
+start with `-glamor`. Check the X server journal.
 
 **`Failed to create EGL display` from `selkies gpu-probe`.**
 The el9 `egl-gbm` override is not in effect. Check that
 `__EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES` points to
 `/opt/nvidia-el9/15_nvidia_gbm.json`.
 
-**GNOME asks for a password to "create a color managed device".**
-The polkit rule in `gnome/polkit-colord.rules` allows this for the session
-user. Check that it was copied into the image.
+**Maya's viewport has no HUD, ViewCube or gradient, or playblasts are empty.**
+Maya is running on Xvfb. Use Xorg mode.
 
-**The container stops seeing the GPU after a host driver update.**
-Regenerate the CDI specification on the host, then recreate the container.
+**Maya's sign-in page ends in an "Open With… No Apps available" dialog.**
+`xdg-desktop-portal` is running. The Maya stage masks it; on an older image, run
+`systemctl --user mask --runtime --now xdg-desktop-portal` in the desktop and
+click Retry on the page.
+
+**GNOME asks for a password to "create a color managed device".**
+The polkit rule in `gnome/polkit-colord.rules` allows this for members of the
+`selkies` group. Check that it is in the image and readable
+(`/etc/polkit-1/rules.d/45-selkies-colord.rules`, mode 644).
+
+**The container gets the wrong card, or none, after a reboot.**
+Card numbers can change between boots. Check that `nvidia-cdi-refresh` is
+enabled, and that there is no stale specification in `/etc/cdi/` that defines
+the same devices.
 
 ## Known limitations
 
-- Applications that use EGL directly on X11 (instead of GLX) render in
-  software, because the `egl-xcb` and `egl-xlib` helpers have no el9 package.
+- Maya 2025 and later do not render correctly on Xvfb: the HUD, ViewCube and
+  gradient are missing, playblasts come out empty, and the viewport is slow. Use
+  Xorg mode for Maya.
+- Maya shows Autodesk's privacy settings dialog at every start.
+- Arnold's installer also runs its licensing setup, which may not complete during
+  an image build. If Arnold reports a licence problem, that step will need to run
+  at boot like Maya's registration.
+- Applications that use EGL directly on X11 (instead of GLX) render in software
+  on Xvfb, because the `egl-xcb` and `egl-xlib` helpers have no el9 package.
 - Audio is switched off (`SELKIES_AUDIO_ENABLED=false`). PipeWire is installed
   in the GNOME image but not wired up yet.
 - The web client is served over plain HTTP and published on `127.0.0.1` only.

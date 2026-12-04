@@ -11,6 +11,7 @@
 #   INSTALL_USD=1 INSTALL_BIFROST=1 INSTALL_LOOKDEVX=1 INSTALL_SUBSTANCE=1
 #   INSTALL_FLOW=1 INSTALL_FLOW_RETOPOLOGY=1 INSTALL_ARNOLD=1
 #                             optional Maya plug-ins (each default 0)
+#   INSTALL_VIRTUALGL=1       VirtualGL + "Maya 2026 (VirtualGL)" launcher, for Xvfb mode
 #   MAYA_EXTRAS="<prefixes>"  any other RPM from the installer's Packages folder
 #
 # Example: ENABLE_SUDO=1 INSTALL_USD=1 INSTALL_BIFROST=1 INSTALL_ARNOLD=1 ./build.sh
@@ -53,7 +54,7 @@ for stage in $stages; do
                 set -- "$@" --build-arg MAYA_EXTRAS="$MAYA_EXTRAS"
             fi
             for opt in INSTALL_USD INSTALL_BIFROST INSTALL_LOOKDEVX INSTALL_SUBSTANCE \
-                       INSTALL_FLOW INSTALL_FLOW_RETOPOLOGY INSTALL_ARNOLD; do
+                       INSTALL_FLOW INSTALL_FLOW_RETOPOLOGY INSTALL_ARNOLD INSTALL_VIRTUALGL; do
                 eval "val=\${$opt:-0}"
                 set -- "$@" --build-arg "$opt=$val"
             done

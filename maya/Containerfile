@@ -17,6 +17,7 @@
 #   INSTALL_FLOW              Flow (Flow service + Maya Flow)
 #   INSTALL_FLOW_RETOPOLOGY   Flow Retopology
 #   INSTALL_ARNOLD            Arnold (MtoA), with the installer's own unix_installer.sh
+#   INSTALL_VIRTUALGL         VirtualGL and a "Maya 2026 (VirtualGL)" launcher, for Xvfb mode
 # MAYA_EXTRAS adds any other RPM from the installer's Packages folder by file name prefix
 # (relative to Packages/), e.g. --build-arg MAYA_EXTRAS="CER/autodesk.cer.service".
 FROM rocky9-selkies:stage2
@@ -30,6 +31,7 @@ ARG INSTALL_SUBSTANCE=0
 ARG INSTALL_FLOW=0
 ARG INSTALL_FLOW_RETOPOLOGY=0
 ARG INSTALL_ARNOLD=0
+ARG INSTALL_VIRTUALGL=0
 
 # Packages from Autodesk's Maya 2026 list for Rocky 8/9 (openssl3-libs left out: RHEL8 only),
 # including the ISO8859-1 bitmap fonts the viewport HUD asks for, plus pcre2-utf32 for the
@@ -68,6 +70,18 @@ RUN set -e; \
       rm -rf /root/maya; \
     fi; \
     cd /; rm -rf /tmp/maya; dnf clean all
+
+# Optional VirtualGL, for Maya in Xvfb mode (hosts where Xorg mode is not possible).
+# From VirtualGL's own repository: EPEL's 3.1.2 build crashes with the EGL back end.
+COPY --chmod=755 maya-vgl /usr/local/lib/rocky9-selkies/maya-vgl
+COPY --chmod=644 maya-vgl.desktop /usr/local/lib/rocky9-selkies/maya-vgl.desktop
+RUN if [ "$INSTALL_VIRTUALGL" = 1 ]; then \
+      curl -fsSL -o /etc/yum.repos.d/VirtualGL.repo \
+        https://raw.githubusercontent.com/VirtualGL/repo/main/VirtualGL.repo && \
+      dnf -y --disablerepo='epel*' install VirtualGL && dnf clean all && \
+      install -m 755 /usr/local/lib/rocky9-selkies/maya-vgl /usr/local/bin/maya-vgl && \
+      install -m 644 /usr/local/lib/rocky9-selkies/maya-vgl.desktop /usr/share/applications/maya-vgl.desktop; \
+    fi
 
 # Product registration has to happen with the licensing service running, so at boot.
 COPY --chmod=755 adsk-register-maya /usr/local/bin/adsk-register-maya

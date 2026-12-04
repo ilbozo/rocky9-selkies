@@ -82,7 +82,19 @@ nvidia-ctk cdi list
   so files in shared folders have the same owner on both sides. `build.sh` does
   this. Without it the user is `rocky` with uid 1000.
 
-Xorg mode has a few more host requirements, listed in its own section.
+Xorg mode has a few more host requirements, listed in its own section. The main
+one is **a GPU that the host desktop does not use**:
+
+| Host | Xvfb mode | Xorg mode |
+|---|---|---|
+| One NVIDIA card that drives the host desktop | yes | no: the host compositor owns the card's display side |
+| Host desktop on an integrated GPU, plus an NVIDIA card | yes | yes |
+| Headless host (no desktop on the card) | yes | yes |
+| Two cards, one for the host desktop | yes | yes |
+
+On a single-card desktop the image falls back to Xvfb by itself. For Maya there,
+build the Maya stage with `INSTALL_VIRTUALGL=1` and start Maya with the
+"Maya 2026 (VirtualGL)" launcher (see [Maya stage](#maya-stage)).
 
 ## How it works
 
@@ -214,6 +226,7 @@ why. Set `XSERVER=xorg` or `XSERVER=xvfb` in `selkies.env` to force one.
 │   ├── adsk-register-maya(.service)  registers Maya with the licensing service at boot
 │   ├── com.autodesk.AdskIdentityManager.desktop, mimeapps.list  sign-in hand-off
 │   ├── nvidia-profile-maya           NVIDIA application profile: no vsync for Maya
+│   ├── maya-vgl(.desktop)            optional VirtualGL launcher, for Xvfb mode
 │   └── examples/        userSetup.py (commandPort) and pycharm_debug.py
 ├── quadlet/             runs the desktop as a systemd user service
 └── tools/               send_to_maya.py, for PyCharm External Tools
@@ -242,6 +255,7 @@ Settings are environment variables:
 | `INSTALLERS=<dir>` | folder with the Maya installer `.tgz` (default `~/selkies-data`) |
 | `MAYA_TGZ=<pattern>` | installer file name, when the folder holds more than one |
 | `INSTALL_USD=1`, `INSTALL_BIFROST=1`, `INSTALL_LOOKDEVX=1`, `INSTALL_SUBSTANCE=1`, `INSTALL_FLOW=1`, `INSTALL_FLOW_RETOPOLOGY=1`, `INSTALL_ARNOLD=1` | optional Maya plug-ins (stage 3, each off by default) |
+| `INSTALL_VIRTUALGL=1` | VirtualGL and a "Maya 2026 (VirtualGL)" launcher, for Maya in Xvfb mode (stage 3) |
 | `MAYA_EXTRAS="<prefixes>"` | any other RPM from the installer's `Packages` folder |
 
 Example: `ENABLE_SUDO=1 INSTALL_USD=1 INSTALL_BIFROST=1 INSTALL_ARNOLD=1 ./build.sh`
@@ -293,6 +307,14 @@ What it sets up:
   every start, and the Identity Manager gives up on a locked keyring. A small
   autostart script unlocks or creates it.
 - **No vsync for `maya.bin`** (in Xorg mode), as described above.
+- **VirtualGL (optional, `INSTALL_VIRTUALGL=1`)** for Xvfb mode, where Maya 2025+
+  misrenders with NVIDIA's GLX. The `maya-vgl` command and the "Maya 2026
+  (VirtualGL)" menu entry run Maya through `vglrun -d egl`: VirtualGL renders on
+  the GPU through EGL and copies the frames to Xvfb. That fixes the HUD, ViewCube,
+  gradient and playblasts, but it is much slower than Xorg mode (about 20 fps
+  against 130 in the test scene). It comes from VirtualGL's own repository,
+  because EPEL's 3.1.2 build crashes with the EGL back end. In Xorg mode, start
+  Maya normally.
 
 ## Run
 
@@ -463,7 +485,8 @@ The el9 `egl-gbm` override is not in effect. Check that
 `/opt/nvidia-el9/15_nvidia_gbm.json`.
 
 **Maya's viewport has no HUD, ViewCube or gradient, or playblasts are empty.**
-Maya is running on Xvfb. Use Xorg mode.
+Maya is running on Xvfb. Use Xorg mode, or, where that is not possible, the
+VirtualGL launcher (`INSTALL_VIRTUALGL=1`).
 
 **Maya's sign-in page ends in an "Open With… No Apps available" dialog.**
 `xdg-desktop-portal` is running. The Maya stage masks it; on an older image, run
@@ -484,7 +507,8 @@ the same devices.
 
 - Maya 2025 and later do not render correctly on Xvfb: the HUD, ViewCube and
   gradient are missing, playblasts come out empty, and the viewport is slow. Use
-  Xorg mode for Maya.
+  Xorg mode for Maya. On single-GPU desktops, where Xorg mode is not possible, the
+  VirtualGL launcher renders correctly but slowly.
 - Maya shows Autodesk's privacy settings dialog at every start.
 - Arnold's installer also runs its licensing setup, which may not complete during
   an image build. If Arnold reports a licence problem, that step will need to run

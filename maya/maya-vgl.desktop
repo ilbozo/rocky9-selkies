@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Maya 2026 (VirtualGL)
+Comment=Maya through VirtualGL, for Xvfb mode
+Exec=/usr/local/bin/maya-vgl %f
+Icon=applications-graphics
+Categories=Graphics;3DGraphics;
+Terminal=false

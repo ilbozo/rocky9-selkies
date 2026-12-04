@@ -1,0 +1,7 @@
+#!/bin/sh
+# Maya through VirtualGL, for Xvfb mode (for example on a host with a single GPU,
+# where Xorg mode is not possible). Maya 2025+ does not render correctly with
+# NVIDIA's GLX on Xvfb: no HUD, ViewCube or gradient, empty playblasts. VirtualGL
+# renders Maya's OpenGL on the GPU through EGL and copies the frames to Xvfb.
+# In Xorg mode, start Maya normally instead; it is faster without VirtualGL.
+exec /opt/VirtualGL/bin/vglrun -d "${VGL_DEVICE:-egl}" /usr/autodesk/maya2026/bin/maya "$@"

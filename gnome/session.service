@@ -1,10 +1,10 @@
 [Unit]
 Description=GNOME session on the Selkies display
-After=xvfb.service systemd-logind.service user@1000.service
+After=xvfb.service systemd-logind.service user@@UID@.service
 Requires=xvfb.service
-Wants=user@1000.service
+Wants=user@@UID@.service
 [Service]
-User=rocky
+User=@USER@
 PAMName=selkies-session
 EnvironmentFile=/etc/selkies/gpu.env
 Environment=XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=gnome XDG_CURRENT_DESKTOP=GNOME

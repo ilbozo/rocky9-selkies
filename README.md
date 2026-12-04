@@ -74,18 +74,25 @@ Two smaller details:
 ├── Containerfile        stage 1: Rocky 9 + systemd + XLibre Xvfb + Selkies + openbox
 ├── gpu.env              environment shared by the services
 ├── tmpfiles.conf
+├── selkies-apply-user   fills in the desktop user (@USER@, @UID@, @GID@) in unit files
+├── selkies-home-init    copies /etc/skel into an empty home on first start
 ├── start-xvfb           starts Xvfb on the first render node it finds
 ├── wait-x               waits until the X display answers
 ├── start-session        stage 1 session (openbox + xterm)
 ├── xvfb.service
 ├── selkies.service
 ├── session.service
-├── selkies.env.example  web login for Selkies; copy to selkies.env
-└── gnome/               stage 2: GNOME session on top of the stage 1 image
+├── home-init.service
+├── selkies.env.example  web login for Selkies
+├── gnome/               stage 2: GNOME session on top of the stage 1 image
+├── maya/                stage 3: Maya 2026 from your own installer
+│   └── examples/        userSetup.py (commandPort) and pycharm_debug.py
+├── quadlet/             run the desktop as a systemd user service
+└── tools/               send_to_maya.py, for PyCharm External Tools
 ```
 
-Stage 2 is a separate image built `FROM` stage 1, so the base stays small and
-can be tested alone.
+Each stage is a separate image built `FROM` the previous one, so the base stays
+small and can be tested alone.
 
 ## Requirements
 
@@ -98,32 +105,62 @@ sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
 nvidia-ctk cdi list
 ```
 
-- Your host user must be uid 1000, or you need to adjust the `keep-id` mapping
-  and the `useradd -u 1000` line in the Containerfile.
+- The desktop user in the image should be your host user (same name, uid and
+  gid), so files in shared folders have the same owner on both sides. This is a
+  build argument, see below. Without it the user is `rocky` with uid 1000.
 
 ## Build
 
 ```bash
 git clone https://github.com/ilbozo/rocky9-selkies.git rocky9-selkies && cd rocky9-selkies
-cp selkies.env.example selkies.env      # then set your own password
 
-podman build -t rocky9-selkies:stage1 .
+podman build \
+  --build-arg USER_NAME=$(id -un) --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g) \
+  -t rocky9-selkies:stage1 .
 podman build -t rocky9-selkies:stage2 -f gnome/Containerfile gnome/
 ```
 
-The first build compiles Xvfb and takes a few minutes.
+The first build compiles Xvfb and takes a few minutes. The user is chosen once,
+in stage 1; later stages read it from `/etc/selkies/user.env`.
+
+Optionally, Maya 2026 from your own installer (see the comments at the top of
+`maya/Containerfile`):
+
+```bash
+podman build --security-opt label=disable -v ~/selkies-data:/installers:ro \
+  -t rocky9-selkies:maya -f maya/Containerfile maya/
+```
 
 ## Run
 
+### As a systemd user service (Quadlet)
+
 ```bash
+mkdir -p ~/.config/containers/systemd ~/.config/rocky9-selkies
+cp quadlet/rocky9-selkies.container ~/.config/containers/systemd/
+cp selkies.env.example ~/.config/rocky9-selkies/selkies.env    # then set your own password
+systemctl --user daemon-reload
+systemctl --user start rocky9-selkies
+```
+
+From then on it starts with your login. Stop it with
+`systemctl --user stop rocky9-selkies`. The unit uses the `maya` image; change
+`Image=` to `localhost/rocky9-selkies:stage2` if you did not build stage 3.
+Edit the file in `~/.config/containers/systemd/` and run `daemon-reload` after
+any change.
+
+### By hand
+
+```bash
+mkdir -p ~/rocky9-home
 podman run -d --name rocky9 \
   --systemd=always \
-  --userns=keep-id:uid=1000,gid=1000 --user 0:0 \
+  --userns=keep-id:uid=$(id -u),gid=$(id -g) --user 0:0 \
   --device nvidia.com/gpu=0 \
   --security-opt label=disable \
   --shm-size=2g \
-  -v rocky9-home:/home/rocky \
-  -v "$PWD/selkies.env":/etc/selkies/selkies.env:ro \
+  -v ~/rocky9-home:/home/$(id -un) \
+  -v ~/.config/rocky9-selkies/selkies.env:/etc/selkies/selkies.env:ro \
   -p 127.0.0.1:8080:8080 \
   rocky9-selkies:stage2
 ```
@@ -134,21 +171,35 @@ Open <http://localhost:8080> and log in with the user and password from
 To run the minimal stage 1 desktop instead, use the `rocky9-selkies:stage1`
 image with the same command.
 
+### Home and shared folders
+
+The home directory is a plain host folder, `~/rocky9-home`, mounted as your home
+in the container. Rocky's dotfiles (GNOME settings, keyring, Maya prefs, Chromium
+profile) stay apart from the host's, and you can still browse and back it up from
+the host. On first start it is filled from `/etc/skel`.
+
+To share other folders, mount them **at the same path** as on the host, for example
+`Volume=%h/Projects:%h/Projects` in the Quadlet file. Scenes with absolute paths
+then work on both sides, and PyCharm needs no path mappings. Do not add `:z` or
+`:Z`: relabelling would change the SELinux labels of your host folders, and
+`SecurityLabelDisable` already makes them readable.
+
 ### Options
 
 | What | Where |
 |---|---|
 | Web login | `selkies.env` (`SELKIES_BASIC_AUTH_USER`, `SELKIES_BASIC_AUTH_PASSWORD`) |
 | Which GPU | `--device nvidia.com/gpu=0`; list names with `nvidia-ctk cdi list`, or use `all` |
-| Home directory | `-v rocky9-home:/home/rocky` (named volume); a host folder also works |
+| Desktop user | stage 1 build args `USER_NAME`, `USER_UID`, `USER_GID` (default `rocky`, 1000, 1000) |
+| Home directory | `~/rocky9-home` mounted as your home; a named volume also works |
 | Port | `-p 127.0.0.1:8080:8080` |
-| Passwordless sudo for `rocky` | build stage 2 with `--build-arg ENABLE_SUDO=1` (off by default) |
+| Passwordless sudo for the desktop user | build stage 2 with `--build-arg ENABLE_SUDO=1` (off by default) |
 | Other Selkies settings | add `SELKIES_*` variables to `selkies.env`; see `selkies --help` |
 
 `--security-opt label=disable` is there because SELinux otherwise blocks access
 to the GPU devices from the container.
 
-`ENABLE_SUDO=1` installs `sudo`, adds `rocky` to `wheel` and allows it without a
+`ENABLE_SUDO=1` installs `sudo`, adds the desktop user to `wheel` and allows it without a
 password, so you can run `sudo dnf install ...` from the desktop terminal. Packages
 installed this way live in the container's writable layer and are lost when the
 container is removed; put anything permanent in a Containerfile. It gives the
@@ -158,6 +209,34 @@ default:
 ```bash
 podman build --build-arg ENABLE_SUDO=1 -t rocky9-selkies:stage2 -f gnome/Containerfile gnome/
 ```
+
+## Sending code from PyCharm to Maya
+
+The Quadlet publishes Maya's commandPort on `127.0.0.1:7001`, reachable from
+this PC only.
+
+1. Copy `maya/examples/userSetup.py` to `~/rocky9-home/maya/2026/scripts/`
+   (or add its lines to your own `userSetup.py`). Maya opens the port at startup.
+2. In PyCharm, add two External Tools (Settings > Tools > External Tools), both
+   with program `python3`:
+   - Send file: `/path/to/rocky9-selkies/tools/send_to_maya.py $FilePath$`
+   - Send selection: `/path/to/rocky9-selkies/tools/send_to_maya.py $FilePath$ $SelectionStartLine$ $SelectionEndLine$`
+
+   Give them keyboard shortcuts in Settings > Keymap.
+
+Tracebacks in Maya's Script Editor show the real file and line numbers.
+
+Anything that can connect to the commandPort can run code as you. Keep it
+published on `127.0.0.1`.
+
+### Debugging
+
+With PyCharm Professional, Maya connects to PyCharm's Python Debug Server on the
+host through `host.containers.internal`. Setup steps are at the top of
+`maya/examples/pycharm_debug.py`: start a Python Debug Server on port 5678,
+install the matching `pydevd-pycharm` with `mayapy -m pip install --user`, then
+run `import pycharm_debug; pycharm_debug.attach()` in Maya. Because paths are
+the same on both sides, no path mappings are needed.
 
 ## Checking that it works
 

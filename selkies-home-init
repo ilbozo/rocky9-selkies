@@ -1,0 +1,5 @@
+#!/bin/sh
+# A host folder mounted as the home directory hides what useradd copied from /etc/skel
+# at build time. Fill it in on first start, without overwriting anything already there.
+[ -e "$HOME/.bashrc" ] && exit 0
+exec cp -rn /etc/skel/. "$HOME"/

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fill in the desktop user in the given files: @USER@, @UID@ and @GID@ become the values
+# from /etc/selkies/user.env, written by the stage 1 build. Later stages call this on the
+# files they add, so the user only has to be chosen once.
+set -e
+. /etc/selkies/user.env
+for f in "$@"; do
+    sed -i -e "s/@USER@/$SELKIES_USER/g" -e "s/@UID@/$SELKIES_UID/g" -e "s/@GID@/$SELKIES_GID/g" "$f"
+done

@@ -1,0 +1,47 @@
+# Rocky 9 desktop as a systemd user service (Podman Quadlet).
+#
+# Install:
+#   mkdir -p ~/.config/containers/systemd ~/.config/rocky9-selkies
+#   cp quadlet/rocky9-selkies.container ~/.config/containers/systemd/
+#   cp selkies.env.example ~/.config/rocky9-selkies/selkies.env   # then set your password
+#   systemctl --user daemon-reload
+#   systemctl --user start rocky9-selkies
+#
+# It starts with your login from then on (see [Install]). No "systemctl enable" needed.
+# The image must be built with your user (USER_NAME/USER_UID/USER_GID build args).
+
+[Unit]
+Description=Rocky 9 desktop (Selkies)
+
+[Container]
+Image=localhost/rocky9-selkies:maya
+ContainerName=rocky9
+PodmanArgs=--systemd=always
+# Container uid/gid = your host user, container root for systemd as init.
+UserNS=keep-id:uid=%U,gid=%G
+User=0
+Group=0
+AddDevice=nvidia.com/gpu=0
+SecurityLabelDisable=true
+ShmSize=2g
+StopTimeout=30
+
+# Home: a dedicated host folder, so Rocky's dotfiles stay apart from the host's.
+Volume=%h/rocky9-home:/home/%u
+Volume=%h/.config/rocky9-selkies/selkies.env:/etc/selkies/selkies.env:ro
+
+# Shared folders. Mount them at the same path as on the host, so scene paths and
+# PyCharm need no remapping. No :z/:Z here: relabelling would touch the host folders.
+#Volume=%h/Projects:%h/Projects
+#Volume=/mnt/data:/mnt/data
+
+# Web client and Maya commandPort, reachable from this PC only.
+PublishPort=127.0.0.1:8080:8080
+PublishPort=127.0.0.1:7001:7001
+
+[Service]
+ExecStartPre=/usr/bin/mkdir -p %h/rocky9-home
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

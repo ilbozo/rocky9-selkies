@@ -1,7 +1,7 @@
 [Unit]
 Description=XLibre Xvfb on the NVIDIA GPU
 [Service]
-User=rocky
+User=@USER@
 EnvironmentFile=/etc/selkies/gpu.env
 ExecStart=/usr/local/bin/start-xvfb
 Restart=on-failure

@@ -10,7 +10,8 @@ COPY gpu.env /etc/selkies/gpu.env
 COPY start-session /usr/local/bin/start-session
 COPY session.service selkies.service /etc/systemd/system/
 RUN chmod 755 /usr/local/bin/start-session && dconf update && \
-    mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/rocky
+    selkies-apply-user /etc/systemd/system/session.service /etc/systemd/system/selkies.service && \
+    . /etc/selkies/user.env && mkdir -p /var/lib/systemd/linger && touch "/var/lib/systemd/linger/$SELKIES_USER"
 COPY polkit-colord.rules /etc/polkit-1/rules.d/45-selkies-colord.rules
 RUN systemctl mask low-memory-monitor.service
 
@@ -26,7 +27,9 @@ RUN chmod 755 /usr/local/bin/selkies-keyring-unlock
 # Optional: passwordless sudo for the desktop user (build with --build-arg ENABLE_SUDO=1)
 ARG ENABLE_SUDO=0
 RUN if [ "$ENABLE_SUDO" = "1" ]; then \
+      . /etc/selkies/user.env && \
       dnf -y install sudo && dnf clean all && \
-      usermod -aG wheel rocky && \
-      echo 'rocky ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/rocky && chmod 440 /etc/sudoers.d/rocky; \
+      usermod -aG wheel "$SELKIES_USER" && \
+      echo "$SELKIES_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/selkies-user && \
+      chmod 440 /etc/sudoers.d/selkies-user; \
     fi

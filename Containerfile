@@ -25,12 +25,28 @@ RUN dnf -y install epel-release dnf-plugins-core && dnf config-manager --set-ena
     dnf clean all && pip3 install selkies
 COPY --from=build /opt/xlibre /opt/xlibre
 COPY --from=build /opt/nvidia-el9 /opt/nvidia-el9
-RUN useradd -u 1000 -m rocky && mkdir -p /etc/selkies
+# The desktop user. Build with your host user's name, uid and gid so that files in
+# bind-mounted folders have the same owner on both sides (run with --userns=keep-id):
+#   --build-arg USER_NAME=$(id -un) --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g)
+# The values are saved in /etc/selkies/user.env, so later stages only need them here.
+ARG USER_NAME=rocky
+ARG USER_UID=1000
+ARG USER_GID=1000
+RUN set -e; mkdir -p /etc/selkies; \
+    getent group "$USER_GID" >/dev/null || groupadd -g "$USER_GID" "$USER_NAME"; \
+    groupadd -r selkies; \
+    useradd -u "$USER_UID" -g "$USER_GID" -G selkies -m "$USER_NAME"; \
+    printf 'SELKIES_USER=%s\nSELKIES_UID=%s\nSELKIES_GID=%s\n' "$USER_NAME" "$USER_UID" "$USER_GID" > /etc/selkies/user.env
+COPY selkies-apply-user /usr/local/sbin/selkies-apply-user
 COPY gpu.env /etc/selkies/gpu.env
 COPY tmpfiles.conf /etc/tmpfiles.d/selkies.conf
-COPY start-xvfb wait-x start-session /usr/local/bin/
-COPY xvfb.service selkies.service session.service /etc/systemd/system/
-RUN chmod 755 /usr/local/bin/start-xvfb /usr/local/bin/wait-x /usr/local/bin/start-session && \
-    systemctl enable xvfb.service selkies.service session.service && \
+COPY start-xvfb wait-x start-session selkies-home-init /usr/local/bin/
+COPY xvfb.service selkies.service session.service home-init.service /etc/systemd/system/
+RUN chmod 755 /usr/local/sbin/selkies-apply-user /usr/local/bin/start-xvfb /usr/local/bin/wait-x \
+      /usr/local/bin/start-session /usr/local/bin/selkies-home-init && \
+    selkies-apply-user /etc/tmpfiles.d/selkies.conf /etc/systemd/system/xvfb.service \
+      /etc/systemd/system/selkies.service /etc/systemd/system/session.service \
+      /etc/systemd/system/home-init.service && \
+    systemctl enable xvfb.service selkies.service session.service home-init.service && \
     systemctl set-default multi-user.target
 CMD ["/sbin/init"]

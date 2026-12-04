@@ -41,7 +41,11 @@ PublishPort=127.0.0.1:7001:7001
 
 [Service]
 ExecStartPre=/usr/bin/mkdir -p %h/rocky9-home
-Restart=on-failure
+# always: Power Off, Restart or Log Out inside the desktop makes the container exit
+# cleanly; bring it back like a reboot. Stop it from the host with
+# "systemctl --user stop rocky9-selkies" (an explicit stop is not restarted).
+Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=default.target

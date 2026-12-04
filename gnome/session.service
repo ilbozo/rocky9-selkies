@@ -1,7 +1,7 @@
 [Unit]
 Description=GNOME session on the Selkies display
-After=xvfb.service systemd-logind.service user@@UID@.service
-Requires=xvfb.service
+After=xserver.service systemd-logind.service user@@UID@.service
+Requires=xserver.service
 Wants=user@@UID@.service
 [Service]
 User=@USER@

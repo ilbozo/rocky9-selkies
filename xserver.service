@@ -1,0 +1,14 @@
+[Unit]
+Description=X server for the Selkies display (NVIDIA Xorg, or Xvfb)
+[Service]
+User=@USER@
+EnvironmentFile=/etc/selkies/gpu.env
+EnvironmentFile=-/etc/selkies/selkies.env
+# Xorg insists on a virtual terminal, and a rootless container has none: /dev/tty7 as a
+# link to /dev/null satisfies it (start-xorg passes vt7 -sharevts). Created as root ("+"),
+# the X server itself runs as the desktop user.
+ExecStartPre=+/bin/ln -sfn /dev/null /dev/tty7
+ExecStart=/usr/local/bin/start-display
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

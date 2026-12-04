@@ -1,0 +1,8 @@
+{
+    "rules": [
+        { "pattern": { "feature": "procname", "matches": "maya.bin" }, "profile": "maya-no-vsync" }
+    ],
+    "profiles": [
+        { "name": "maya-no-vsync", "settings": [ { "key": "GLSyncToVblank", "value": false } ] }
+    ]
+}

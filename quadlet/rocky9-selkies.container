@@ -35,6 +35,11 @@ Volume=%h/.config/rocky9-selkies/selkies.env:/etc/selkies/selkies.env:ro
 #Volume=%h/Projects:%h/Projects
 #Volume=/mnt/data:/mnt/data
 
+# Native Xorg mode (see README): the NVIDIA Container Toolkit injects nvidia_drv.so, but not
+# the GLX module. Mount it from the host (package xorg-x11-drv-nvidia-xorg-libs on Fedora
+# with RPM Fusion), so it always matches the host driver. Without it, Xvfb is used.
+#Volume=/usr/lib64/xorg/modules/extensions/libglxserver_nvidia.so:/usr/lib64/xorg/modules/extensions/libglxserver_nvidia.so:ro
+
 # Web client and Maya commandPort, reachable from this PC only.
 PublishPort=127.0.0.1:8080:8080
 PublishPort=127.0.0.1:7001:7001

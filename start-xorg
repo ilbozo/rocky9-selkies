@@ -1,0 +1,56 @@
+#!/bin/bash
+# NVIDIA Xorg on display :20, on the GPU the container was given, with one output
+# reported as connected so that Selkies can size the screen to the browser.
+set -e
+
+card=$(ls /dev/dri/card* | head -1)
+pci=$(basename "$(readlink -f "/sys/class/drm/${card##*/}/device")")   # e.g. 0000:05:00.0
+IFS=':.' read -r _dom bus dev fn <<< "$pci"
+busid="PCI:$((16#$bus)):$((16#$dev)):$((16#$fn))"
+port=${XORG_CONNECTED_MONITOR:-DFP-0}
+
+dir=/run/selkies-rt
+conf=$dir/xorg.conf
+cat > "$conf" <<CONF
+Section "ServerFlags"
+    Option "AutoAddGPU"        "false"
+    Option "AutoAddDevices"    "false"
+    Option "AutoEnableDevices" "false"
+    Option "DontVTSwitch"      "true"
+EndSection
+
+Section "ServerLayout"
+    Identifier "Layout0"
+    Screen 0   "Screen0"
+EndSection
+
+Section "Device"
+    Identifier "Device0"
+    Driver     "nvidia"
+    BusID      "$busid"
+    Option     "ProbeAllGpus" "false"
+    Option     "AllowEmptyInitialConfiguration" "true"
+    Option     "ConnectedMonitor" "$port"
+    Option     "ModeValidation" "NoMaxPClkCheck,NoEdidMaxPClkCheck,NoMaxSizeCheck,NoHorizSyncCheck,NoVertRefreshCheck,NoVirtualSizeCheck,NoTotalSizeCheck,NoDualLinkDVICheck,NoDisplayPortBandwidthCheck,AllowNon3DVisionModes,AllowNonHDMI3DModes,AllowNonEdidModes,NoEdidHDMI2Check,AllowDpInterlaced"
+    Option     "HardDPMS" "false"
+EndSection
+
+Section "Screen"
+    Identifier   "Screen0"
+    Device       "Device0"
+    DefaultDepth 24
+    Option       "MetaModes" "1920x1080 +0+0"
+    SubSection "Display"
+        Depth   24
+        Virtual 7680 4320
+    EndSubSection
+EndSection
+CONF
+
+echo "start-xorg: $card ($pci, $busid), connected output $port"
+# vt7 + -sharevts: use /dev/tty7 (a link to /dev/null, see xserver.service) instead of a
+# real console. The X server runs as the desktop user; the card node's ACL allows it.
+exec /usr/libexec/Xorg :20 vt7 -config "$conf" -logfile "$dir/Xorg.20.log" \
+    -noreset -novtswitch -sharevts -nolisten tcp -dpms -s 0 \
+    +extension GLX +extension RANDR +extension RENDER +extension MIT-SHM \
+    +extension COMPOSITE +extension DAMAGE +extension XFIXES +extension XTEST

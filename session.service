@@ -1,7 +1,7 @@
 [Unit]
 Description=Desktop session on the Selkies display
-After=xvfb.service
-Requires=xvfb.service
+After=xserver.service
+Requires=xserver.service
 [Service]
 User=@USER@
 EnvironmentFile=/etc/selkies/gpu.env

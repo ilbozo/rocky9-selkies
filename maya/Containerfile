@@ -56,3 +56,8 @@ RUN update-desktop-database /usr/share/applications
 # never reaches the Identity Manager. Without the portal, Chromium falls back to
 # xdg-open, which uses the handler above. Nothing else in this desktop needs the portal.
 RUN systemctl --global mask xdg-desktop-portal.service
+
+# No vsync for Maya on the NVIDIA X server (Xorg mode). With vsync, every frame waits for
+# the virtual output's 60 Hz refresh, so a viewport that misses it drops straight to 30 fps.
+# An NVIDIA application profile applies it to maya.bin only, however Maya is started.
+COPY --chmod=644 nvidia-profile-maya /etc/nvidia/nvidia-application-profiles-rc.d/50-maya-no-vsync

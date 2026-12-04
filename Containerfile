@@ -41,11 +41,11 @@ RUN set -e; mkdir -p /etc/selkies; \
 COPY --chmod=755 selkies-apply-user /usr/local/sbin/selkies-apply-user
 COPY --chmod=644 gpu.env /etc/selkies/gpu.env
 COPY --chmod=644 tmpfiles.conf /etc/tmpfiles.d/selkies.conf
-COPY --chmod=755 start-xvfb wait-x start-session selkies-home-init /usr/local/bin/
-COPY --chmod=644 xvfb.service selkies.service session.service home-init.service /etc/systemd/system/
-RUN selkies-apply-user /etc/tmpfiles.d/selkies.conf /etc/systemd/system/xvfb.service \
+COPY --chmod=755 start-display start-xorg start-xvfb wait-x start-session selkies-home-init /usr/local/bin/
+COPY --chmod=644 xserver.service selkies.service session.service home-init.service /etc/systemd/system/
+RUN selkies-apply-user /etc/tmpfiles.d/selkies.conf /etc/systemd/system/xserver.service \
       /etc/systemd/system/selkies.service /etc/systemd/system/session.service \
       /etc/systemd/system/home-init.service && \
-    systemctl enable xvfb.service selkies.service session.service home-init.service && \
+    systemctl enable xserver.service selkies.service session.service home-init.service && \
     systemctl set-default multi-user.target
 CMD ["/sbin/init"]

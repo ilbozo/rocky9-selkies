@@ -1,6 +1,6 @@
 [Unit]
 Description=Populate an empty home directory from /etc/skel
-Before=xvfb.service selkies.service session.service user@@UID@.service
+Before=xserver.service selkies.service session.service user@@UID@.service
 [Service]
 Type=oneshot
 User=@USER@

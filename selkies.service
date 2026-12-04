@@ -1,7 +1,7 @@
 [Unit]
 Description=Selkies streaming server
-After=xvfb.service
-Requires=xvfb.service
+After=xserver.service
+Requires=xserver.service
 [Service]
 User=@USER@
 EnvironmentFile=/etc/selkies/gpu.env

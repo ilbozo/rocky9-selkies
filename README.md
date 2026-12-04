@@ -17,12 +17,12 @@ Working, but young. It was built and tested on one machine:
 | Component | Version tested |
 |---|---|
 | Host | Fedora 45, rootless Podman |
-| NVIDIA driver (host) | 620.70.06 |
+| NVIDIA driver (host) | 620.73.04 (RPM Fusion) |
 | NVIDIA Container Toolkit | 1.20.2 (CDI) |
 | GPU | GeForce RTX 3060 Ti |
 | Container | Rocky Linux 9 |
 | Selkies | 2.2.1 (from PyPI) |
-| X server | XLibre Xvfb 25.2.2 (built from source) |
+| X server | NVIDIA Xorg on el9 Xorg 1.20.11, or XLibre Xvfb 25.2.2 (built from source) |
 
 Other hosts, drivers and GPUs may need changes. Reports are welcome.
 
@@ -32,7 +32,9 @@ Other hosts, drivers and GPUs may need changes. Reports are welcome.
 - OpenGL from the NVIDIA driver (`glxinfo` reports `NVIDIA Corporation`), no `vglrun` wrapper
 - H.264 encoding on NVENC with zero-copy capture from the X server
 - A desktop that resizes to the browser window
-- A persistent home directory in a named volume
+- A persistent home directory in a host folder
+- Two X servers: NVIDIA's own Xorg when the host allows it (fastest, needed for
+  Maya 2025+), XLibre Xvfb otherwise. The choice is automatic.
 
 ## How it works
 
@@ -76,16 +78,19 @@ Two smaller details:
 ├── tmpfiles.conf
 ├── selkies-apply-user   fills in the desktop user (@USER@, @UID@, @GID@) in unit files
 ├── selkies-home-init    copies /etc/skel into an empty home on first start
+├── start-display        picks the X server: NVIDIA Xorg if possible, else Xvfb
+├── start-xorg           writes an xorg.conf for the container's GPU and starts Xorg
 ├── start-xvfb           starts Xvfb on the first render node it finds
 ├── wait-x               waits until the X display answers
 ├── start-session        stage 1 session (openbox + xterm)
-├── xvfb.service
+├── xserver.service
 ├── selkies.service
 ├── session.service
 ├── home-init.service
 ├── selkies.env.example  web login for Selkies
 ├── gnome/               stage 2: GNOME session on top of the stage 1 image
 ├── maya/                stage 3: Maya 2026 from your own installer
+│   ├── nvidia-profile-maya  NVIDIA application profile: no vsync for Maya
 │   └── examples/        userSetup.py (commandPort) and pycharm_debug.py
 ├── quadlet/             run the desktop as a systemd user service
 └── tools/               send_to_maya.py, for PyCharm External Tools
@@ -238,18 +243,95 @@ install the matching `pydevd-pycharm` with `mayapy -m pip install --user`, then
 run `import pycharm_debug; pycharm_debug.attach()` in Maya. Because paths are
 the same on both sides, no path mappings are needed.
 
+## Native Xorg mode (NVIDIA)
+
+By default the desktop runs on XLibre Xvfb with glamor. That works everywhere,
+but every frame of every OpenGL application passes through a single-threaded
+virtual X server, and Maya 2025 and later (Qt 6) misbehave with NVIDIA's GLX on
+an X server that is not NVIDIA's: the viewport HUD, ViewCube and gradient are
+missing and playblasts come out empty.
+
+In Xorg mode the container runs NVIDIA's own X server on its GPU, with one output
+reported as connected so Selkies can size the screen to the browser. Applications
+get native GLX, nothing is copied through a virtual X server, and Selkies still
+captures zero-copy into NVENC. In one test scene, Maya went from about 20 to
+about 130 fps.
+
+`start-display` chooses at every start. With `XSERVER=auto` (the default) it uses
+Xorg when the pieces below are in place, and falls back to Xvfb when they are
+not or when Xorg exits during startup; `journalctl -u xserver` says which and
+why. Set `XSERVER=xorg` or `XSERVER=xvfb` in `selkies.env` to force one.
+
+### What the host needs
+
+1. **A GPU that no host compositor drives.** An X server can only use a GPU it
+   becomes DRM master of. KDE's KWin opens every GPU, including one with no
+   monitor, so restrict it to the GPU that drives your screens. Card numbers can
+   change between boots and the stable `/dev/dri/by-path` names contain colons,
+   which `KWIN_DRM_DEVICES` uses as a separator, so give that GPU a fixed name
+   first (use its PCI address from `nvidia-smi` or `/dev/dri/by-path`):
+
+   ```bash
+   echo 'SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{ID_PATH}=="pci-0000:0b:00.0", SYMLINK+="dri/kwin-primary"' \
+     | sudo tee /etc/udev/rules.d/61-kwin-primary.rules
+   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm --action=change
+   ls -l /dev/dri/kwin-primary        # must point to the desktop GPU
+   echo 'KWIN_DRM_DEVICES=/dev/dri/kwin-primary' | sudo tee -a /etc/environment
+   ```
+
+   Log out and back in. `sudo fuser -v /dev/dri/card*` should then show
+   `kwin_wayland` only on the desktop GPU. If the desktop does not come back,
+   remove the line from `/etc/environment` from a text console (Ctrl+Alt+F3).
+   The container's GPU needs no monitor or dummy plug.
+
+2. **The NVIDIA X driver, matching the host driver.** The NVIDIA Container
+   Toolkit injects `nvidia_drv.so` when the host has it, but not the GLX module,
+   so mount that one from the host (the commented `Volume=` line in the Quadlet).
+   On Fedora with RPM Fusion both come from one package; it pulls in the Xorg
+   server, which stays unused on a Wayland desktop:
+
+   ```bash
+   sudo dnf install --setopt=install_weak_deps=False xorg-x11-drv-nvidia-xorg-libs
+   sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+   ```
+
+   Because the files come from the host, they are updated together with the
+   driver and never need a rebuild.
+
+3. **A CDI specification that follows card renumbering.** The spec records
+   `/dev/dri/cardN` paths, and those can change between boots. The toolkit's
+   `nvidia-cdi-refresh.path` regenerates it; check that it is enabled.
+
+4. **Access to the card node.** The X server runs as your user. On a desktop
+   host, logind gives the logged-in seat user access to all GPU nodes, so this
+   works while you are logged in locally.
+
+### Inside the image
+
+- Xorg wants a virtual terminal and a rootless container has none.
+  `xserver.service` links `/dev/tty7` to `/dev/null` and Xorg is started with
+  `vt7 -sharevts -novtswitch`, so it never touches a real console.
+- The xorg.conf is written at every start to `/run/selkies-rt/xorg.conf`, with
+  the BusID of the card the container was given. The connected output defaults
+  to `DFP-0`; set `XORG_CONNECTED_MONITOR` in `selkies.env` to use another.
+- The Maya stage switches vsync off for `maya.bin` with an NVIDIA application
+  profile. Otherwise each frame waits for the virtual output's 60 Hz refresh,
+  and a viewport that misses it drops straight to 30 fps.
+
 ## Checking that it works
 
 ```bash
 podman exec rocky9 systemctl --no-pager --failed
-podman exec rocky9 systemctl --no-pager status xvfb selkies session | grep -E "●|Active:"
-podman exec rocky9 journalctl --no-pager -u xvfb -n 20
+podman exec rocky9 systemctl --no-pager status xserver selkies session | grep -E "●|Active:"
+podman exec rocky9 journalctl --no-pager -u xserver -n 20
 podman exec rocky9 journalctl --no-pager -u selkies -n 40
 ```
 
 Good signs:
 
-- Xvfb log: `DRI3 X acceleration enabled on NVIDIA ...`
+- X server journal: `start-display: trying Xorg` and `start-xorg: /dev/dri/card...`
+  in Xorg mode (then `/run/selkies-rt/Xorg.20.log` shows `NVIDIA(GPU-0): DFP-0:
+  connected`), or `DRI3 X acceleration enabled on NVIDIA ...` on Xvfb
 - Selkies log: `Encoder: NVENC H264 ...` and `Zero-copy capture (DRI3)`
 - In a terminal inside the desktop:
 
@@ -300,6 +382,8 @@ Regenerate the CDI specification on the host, then recreate the container.
   EDID, USB guard). They are harmless.
 - The Xvfb build and the `egl-gbm` override are loosely tied to the host
   driver. A large driver jump may need a retest.
+- Xorg mode takes over the display side of its GPU. CUDA and other GPU work on
+  the host can still share the card, but the host desktop must not use it.
 - No software from third-party vendors is included. Application stages (for
   example a DCC installed from your own licensed installer) are meant to live
   in their own folders, built `FROM` the stage 2 image.

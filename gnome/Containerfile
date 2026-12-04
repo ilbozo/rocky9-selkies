@@ -13,8 +13,8 @@ RUN dconf update && \
     selkies-apply-user /etc/systemd/system/session.service /etc/systemd/system/selkies.service && \
     . /etc/selkies/user.env && mkdir -p /var/lib/systemd/linger && touch "/var/lib/systemd/linger/$SELKIES_USER"
 COPY --chmod=644 polkit-colord.rules /etc/polkit-1/rules.d/45-selkies-colord.rules
-# Services that cannot work in a rootless container: low-memory-monitor needs PSI,
-# rtkit-daemon needs realtime scheduling rights, tuned-ppd needs tuned and power control.
+# Services that fail in a rootless container and have no use here (rtkit-daemon needs
+# realtime scheduling rights, tuned-ppd needs tuned and power control).
 RUN systemctl mask low-memory-monitor.service rtkit-daemon.service tuned-ppd.service
 
 # Keyring: gnome-keyring-daemon ships with cap_ipc_lock, which a rootless container cannot

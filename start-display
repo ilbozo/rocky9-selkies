@@ -1,0 +1,47 @@
+#!/bin/bash
+# Starts the X server for display :20.
+#
+#   xorg  NVIDIA's own X server on the container's GPU. Native GLX, much faster for
+#         heavy OpenGL apps, and needed for Maya 2025+ (on Xvfb its overlays and
+#         playblasts break). Needs the NVIDIA X driver from the host and a GPU that no
+#         host compositor drives; see "Native Xorg mode" in the README.
+#   xvfb  XLibre Xvfb with glamor. Works without any of that.
+#
+# XSERVER=auto (default, set in selkies.env) tries Xorg and falls back to Xvfb when Xorg
+# cannot run or exits during startup. XSERVER=xorg or XSERVER=xvfb forces one.
+
+log() { echo "start-display: $*"; }
+
+xorg_possible() {
+    local card
+    [ -e /usr/lib64/xorg/modules/drivers/nvidia_drv.so ] \
+        || { log "no NVIDIA X driver (nvidia_drv.so)"; return 1; }
+    [ -e /usr/lib64/xorg/modules/extensions/libglxserver_nvidia.so ] \
+        || { log "no NVIDIA GLX module (libglxserver_nvidia.so)"; return 1; }
+    card=$(ls /dev/dri/card* 2>/dev/null | head -1)
+    [ -n "$card" ] && [ -w "$card" ] \
+        || { log "no writable GPU card node in /dev/dri"; return 1; }
+    return 0
+}
+
+case "${XSERVER:-auto}" in
+    xvfb)
+        log "XSERVER=xvfb"; exec /usr/local/bin/start-xvfb ;;
+    xorg)
+        log "XSERVER=xorg"; exec /usr/local/bin/start-xorg ;;
+    *)
+        if xorg_possible; then
+            log "trying Xorg"
+            started=$(date +%s)
+            /usr/local/bin/start-xorg
+            rc=$?
+            if [ $(( $(date +%s) - started )) -lt 20 ]; then
+                log "Xorg exited during startup (code $rc), falling back to Xvfb." \
+                    "Its log is in /run/selkies-rt/Xorg.20.log"
+                exec /usr/local/bin/start-xvfb
+            fi
+            exit $rc
+        fi
+        log "using Xvfb"
+        exec /usr/local/bin/start-xvfb ;;
+esac

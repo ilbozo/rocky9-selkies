@@ -1,9 +1,0 @@
-[Unit]
-Description=XLibre Xvfb on the NVIDIA GPU
-[Service]
-User=@USER@
-EnvironmentFile=/etc/selkies/gpu.env
-ExecStart=/usr/local/bin/start-xvfb
-Restart=on-failure
-[Install]
-WantedBy=multi-user.target

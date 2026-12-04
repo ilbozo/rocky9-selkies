@@ -1,7 +1,7 @@
 [Unit]
 Description=Selkies streaming server
-After=xvfb.service user@@UID@.service
-Requires=xvfb.service
+After=xserver.service user@@UID@.service
+Requires=xserver.service
 Wants=user@@UID@.service
 [Service]
 User=@USER@

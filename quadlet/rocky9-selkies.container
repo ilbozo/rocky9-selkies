@@ -7,7 +7,8 @@
 #   systemctl --user daemon-reload
 #   systemctl --user start rocky9-selkies
 #
-# It starts with your login from then on (see [Install]). No "systemctl enable" needed.
+# It does not start by itself: start it when you need it. To start it with your login,
+# uncomment the [Install] section at the end and run daemon-reload again.
 # The image must be built with your user (USER_NAME/USER_UID/USER_GID build args).
 
 [Unit]
@@ -56,5 +57,6 @@ ExecStartPre=/usr/bin/mkdir -p %h/rocky9-home
 Restart=always
 RestartSec=5
 
-[Install]
-WantedBy=default.target
+# Uncomment to start the desktop with your login (no "systemctl enable" needed).
+#[Install]
+#WantedBy=default.target

@@ -333,7 +333,9 @@ systemctl --user daemon-reload
 systemctl --user start rocky9-selkies
 ```
 
-From then on it starts with your login. Stop it with
+It does not start by itself: run the `start` command when you need it. To
+start it with your login, uncomment the `[Install]` section at the end of the
+copy in `~/.config/containers/systemd/`. Stop it with
 `systemctl --user stop rocky9-selkies`. The unit uses the `maya` image; change
 `Image=` to `localhost/rocky9-selkies:stage2` if you did not build stage 3. Edit
 the copy in `~/.config/containers/systemd/` (shared folders, the Xorg mode line,

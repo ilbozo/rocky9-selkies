@@ -33,6 +33,9 @@ Section "Device"
     Option     "ConnectedMonitor" "$port"
     Option     "ModeValidation" "NoMaxPClkCheck,NoEdidMaxPClkCheck,NoMaxSizeCheck,NoHorizSyncCheck,NoVertRefreshCheck,NoVirtualSizeCheck,NoTotalSizeCheck,NoDualLinkDVICheck,NoDisplayPortBandwidthCheck,AllowNon3DVisionModes,AllowNonHDMI3DModes,AllowNonEdidModes,NoEdidHDMI2Check,AllowDpInterlaced"
     Option     "HardDPMS" "false"
+    # The connected output has no monitor: without this the driver retries the EDID
+    # read every ~30 s, which stalls the host desktop on the other GPU too.
+    Option     "UseEDID" "false"
 EndSection
 
 Section "Screen"
